@@ -22,6 +22,7 @@ import (
 	"github.com/sunshow/agentgear/proxy/internal/config"
 	"github.com/sunshow/agentgear/proxy/internal/memory"
 	"github.com/sunshow/agentgear/proxy/internal/parser"
+	"github.com/sunshow/agentgear/proxy/internal/routing"
 	"github.com/sunshow/agentgear/proxy/internal/tagging"
 	"github.com/sunshow/agentgear/proxy/internal/transformer"
 	"go.uber.org/zap"
@@ -32,6 +33,12 @@ type Handler struct {
 	gatewayPath         string
 	upstreamURL         string
 	upstreamType        string
+	passthrough         bool
+	defaultAction       string
+	defaultAPIKey       string
+	defaultAuthHeader   string
+	defaultBlockStatus  int
+	defaultBlockMessage string
 	timeout             time.Duration
 	businessLogger      *zap.Logger
 	logDir              string
@@ -42,6 +49,7 @@ type Handler struct {
 	memoryStore         *memory.ConnectionStore
 	thinkingStore       *memory.ThinkingStore
 	taggingEngine       *tagging.Engine
+	routingEngine       *routing.Engine
 	transformerRegistry *transformer.Registry
 	wsHub               *api.WSHub
 	thinkingPreserver   *transformer.ThinkingPreserver
@@ -53,6 +61,12 @@ type Config struct {
 	GatewayPath         string
 	UpstreamURL         string
 	UpstreamType        string
+	Passthrough         bool
+	DefaultAction       string
+	DefaultAPIKey       string
+	DefaultAuthHeader   string
+	DefaultBlockStatus  int
+	DefaultBlockMessage string
 	Timeout             time.Duration
 	BusinessLogger      *zap.Logger
 	LogDir              string
@@ -60,6 +74,7 @@ type Config struct {
 	MemoryStore         *memory.ConnectionStore
 	ThinkingStore       *memory.ThinkingStore
 	TaggingEngine       *tagging.Engine
+	RoutingEngine       *routing.Engine
 	TransformerRegistry *transformer.Registry
 	WSHub               *api.WSHub
 }
@@ -75,6 +90,12 @@ func NewHandler(cfg Config) *Handler {
 		gatewayPath:         cfg.GatewayPath,
 		upstreamURL:         cfg.UpstreamURL,
 		upstreamType:        cfg.UpstreamType,
+		passthrough:         cfg.Passthrough,
+		defaultAction:       cfg.DefaultAction,
+		defaultAPIKey:       cfg.DefaultAPIKey,
+		defaultAuthHeader:   cfg.DefaultAuthHeader,
+		defaultBlockStatus:  cfg.DefaultBlockStatus,
+		defaultBlockMessage: cfg.DefaultBlockMessage,
 		timeout:             cfg.Timeout,
 		businessLogger:      businessLogger,
 		logDir:              cfg.LogDir,
@@ -83,6 +104,7 @@ func NewHandler(cfg Config) *Handler {
 		memoryStore:         cfg.MemoryStore,
 		thinkingStore:       cfg.ThinkingStore,
 		taggingEngine:       cfg.TaggingEngine,
+		routingEngine:       cfg.RoutingEngine,
 		transformerRegistry: cfg.TransformerRegistry,
 		wsHub:               cfg.WSHub,
 	}
@@ -230,6 +252,7 @@ func (h *Handler) ProxyRequest(c *gin.Context) {
 		}
 	}
 
+	routePlan, tags := h.resolveRoutePlan(tags)
 	h.businessLogger.Info("final tags before store", zap.Strings("tags", tags))
 
 	// Only store to memory when GUI is connected (has WebSocket clients)
@@ -249,12 +272,54 @@ func (h *Handler) ProxyRequest(c *gin.Context) {
 			StartTime:      startTime,
 			RequestHeaders: flattenHeaders(c.Request.Header),
 			RequestBody:    reqBody,
+			MatchedRoute:   routePlan.matchedRoute,
+			RouteAction:    routePlan.routeAction,
 		}
 
 		// Parse protocol data based on tags
 		connInfo.ParsedData = h.parseProtocolData(reqBody, tags)
 
 		h.memoryStore.Add(connInfo)
+	}
+
+	if routePlan.blocked {
+		reqCtx := &requestContext{
+			meta: &RequestMeta{
+				ID:        requestID,
+				SessionID: sessionID,
+				Sequence:  sequence,
+				Timestamp: startTime,
+				Method:    c.Request.Method,
+				Path:      c.Request.URL.Path,
+				Headers:   sanitizeHeaders(c.Request.Header),
+			},
+			reqBody:            reqBody,
+			transformedReqBody: reqBody,
+			tags:               tags,
+			connInfo:           connInfo,
+		}
+		h.writeRoutingBlockedResponse(c, reqCtx, routePlan, startTime)
+		return
+	}
+
+	if h.passthrough {
+		reqCtx := &requestContext{
+			meta: &RequestMeta{
+				ID:        requestID,
+				SessionID: sessionID,
+				Sequence:  sequence,
+				Timestamp: startTime,
+				Method:    c.Request.Method,
+				Path:      c.Request.URL.Path,
+				Headers:   sanitizeHeaders(c.Request.Header),
+			},
+			reqBody:            reqBody,
+			transformedReqBody: reqBody,
+			tags:               tags,
+			connInfo:           connInfo,
+		}
+		h.handlePassthroughForward(c, reqBody, routePlan, tags, reqCtx, shouldStore, startTime)
+		return
 	}
 
 	// Transform request body (tools definitions) for upstream
@@ -381,14 +446,25 @@ func (h *Handler) ProxyRequest(c *gin.Context) {
 		}
 	}
 
-	// 去掉 gateway 路径前缀
-	path := c.Request.URL.Path
-	if h.gatewayPath != "" {
-		path = strings.TrimPrefix(path, h.gatewayPath)
+	// 去掉 gateway 路径前缀，并按路由决策选择目标上游与认证头
+	strippedPath := h.stripGatewayPrefix(c.Request.URL.Path)
+	selectedTarget := routing.Target{
+		Name:       "gateway_default",
+		Upstream:   h.upstreamURL,
+		APIKey:     h.defaultAPIKey,
+		AuthHeader: routing.AuthHeaderMode(h.defaultAuthHeader),
 	}
-	upstreamURL := h.upstreamURL + path
-	if c.Request.URL.RawQuery != "" {
-		upstreamURL += "?" + c.Request.URL.RawQuery
+	if len(routePlan.targets) > 0 {
+		selectedTarget = routePlan.targets[0]
+	}
+	baseUpstream := strings.TrimSpace(selectedTarget.Upstream)
+	if baseUpstream == "" {
+		baseUpstream = strings.TrimSpace(h.upstreamURL)
+	}
+	upstreamURL := routing.JoinUpstreamURL(baseUpstream, strippedPath, c.Request.URL.RawQuery)
+	if connInfo != nil {
+		connInfo.TargetName = selectedTarget.Name
+		connInfo.TargetUpstream = upstreamURL
 	}
 
 	proxyReq, err := http.NewRequestWithContext(c.Request.Context(), c.Request.Method, upstreamURL, bytes.NewBuffer(transformedReqBody))
@@ -410,6 +486,13 @@ func (h *Handler) ProxyRequest(c *gin.Context) {
 
 	// AgentGear decodes upstream responses before parsing or transforming them.
 	proxyReq.Header.Set("Accept-Encoding", supportedContentEncodings)
+	// Apply route target auth & custom header overrides
+	routing.ApplyAuthHeader(proxyReq.Header, selectedTarget.APIKey, selectedTarget.AuthHeader)
+	for k, v := range selectedTarget.Headers {
+		if strings.TrimSpace(k) != "" {
+			proxyReq.Header.Set(k, v)
+		}
+	}
 	// Apply request header injections from transformers
 	h.applyRequestHeaderInjections(proxyReq, tags, reqCtx)
 
@@ -2374,7 +2457,7 @@ func sanitizeHeaders(headers http.Header) map[string][]string {
 	}
 
 	for key, values := range headers {
-		if sensitiveHeaders[key] {
+		if sensitiveHeaders[http.CanonicalHeaderKey(key)] {
 			result[key] = []string{"[REDACTED]"}
 		} else {
 			result[key] = values
@@ -2392,7 +2475,7 @@ func flattenHeaders(headers http.Header) map[string]string {
 	}
 
 	for key, values := range headers {
-		if sensitiveHeaders[key] {
+		if sensitiveHeaders[http.CanonicalHeaderKey(key)] {
 			result[key] = "[REDACTED]"
 		} else if len(values) > 0 {
 			result[key] = values[0]

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { useLogStore } from './log-store'
+import { apiFetch } from '../lib/api-client'
 
 export interface ParamMapping {
   from: string
@@ -99,7 +100,7 @@ export const useTransformerStore = create<TransformerState>((set, get) => ({
     const url = `${apiUrl}/api/transformers/defs`
     const startTime = Date.now()
     try {
-      const res = await fetch(url)
+      const res = await apiFetch(url)
       const data = await res.json()
       const duration = Date.now() - startTime
       useLogStore.getState().addLog({
@@ -128,7 +129,7 @@ export const useTransformerStore = create<TransformerState>((set, get) => ({
     const url = `${apiUrl}/api/transformers/defs`
     const startTime = Date.now()
     try {
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(def),
@@ -169,7 +170,7 @@ export const useTransformerStore = create<TransformerState>((set, get) => ({
     const url = `${apiUrl}/api/transformers/defs/${encodeURIComponent(name)}`
     const startTime = Date.now()
     try {
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(def),
@@ -210,7 +211,7 @@ export const useTransformerStore = create<TransformerState>((set, get) => ({
     const url = `${apiUrl}/api/transformers/defs/${encodeURIComponent(name)}`
     const startTime = Date.now()
     try {
-      const res = await fetch(url, { method: 'DELETE' })
+      const res = await apiFetch(url, { method: 'DELETE' })
       const duration = Date.now() - startTime
       let data = null
       if (!res.ok) {

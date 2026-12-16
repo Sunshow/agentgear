@@ -34,8 +34,13 @@ docker-compose up -d
 |---------|------|--------|
 | `AGENTGEAR_SERVER_PORT` | 代理服务监听端口 | 9000 |
 | `AGENTGEAR_SERVER_HOST` | 代理服务监听地址 | 0.0.0.0 |
-| `AGENTGEAR_SERVER_API_PORT` | 内部 API 端口 | 9001 |
-| `AGENTGEAR_SERVER_API_HOST` | 内部 API 地址 | 0.0.0.0 |
+| `AGENTGEAR_SERVER_API_PORT` | 内部 API 与内嵌 WebUI 端口 | 9001 |
+| `AGENTGEAR_SERVER_API_HOST` | 内部 API 与内嵌 WebUI 地址 | 0.0.0.0 |
+| `AGENTGEAR_SERVER_AUTH_ENABLED` | 是否强制开启 WebUI/管理 API 认证（设置密码或 Token 时自动开启） | 自动 |
+| `AGENTGEAR_SERVER_AUTH_USERNAME` | WebUI 登录管理员用户名 | admin |
+| `AGENTGEAR_SERVER_AUTH_PASSWORD` | WebUI 登录管理员密码（设置后自动启用登录保护） | 空 |
+| `AGENTGEAR_SERVER_AUTH_TOKEN` | 管理 API 静态访问 Token（可选，支持 Bearer 或 Token 登录） | 空 |
+| `AGENTGEAR_SERVER_AUTH_SESSION_TTL_HOURS` | WebUI 登录会话有效期（小时） | 168 |
 | `AGENTGEAR_LOGGING_ENABLED` | 是否启用日志 | true |
 | `AGENTGEAR_LOGGING_DIR` | 日志目录 | /app/logs |
 | `AGENTGEAR_LOGGING_MAX_SIZE` | 单个日志文件最大大小（MB） | 100 |

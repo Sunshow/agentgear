@@ -164,7 +164,7 @@ func (c *WSClient) writePump() {
 }
 
 func (s *Server) SetWSHub(hub *WSHub) {
-	s.router.GET("/api/ws", func(c *gin.Context) {
+	s.router.GET("/api/ws", s.authMiddleware(true), func(c *gin.Context) {
 		conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
 		if err != nil {
 			s.logger.Error("WebSocket upgrade failed", zap.Error(err))

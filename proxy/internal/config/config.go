@@ -5,6 +5,7 @@ import (
 
 	"github.com/spf13/viper"
 	"github.com/sunshow/agentgear/proxy/internal/memory"
+	"github.com/sunshow/agentgear/proxy/internal/routing"
 	"github.com/sunshow/agentgear/proxy/internal/tagging"
 	"github.com/sunshow/agentgear/proxy/internal/transformer"
 )
@@ -16,15 +17,36 @@ type Config struct {
 	Memory        memory.StoreConfig         `mapstructure:"memory" yaml:"memory"`
 	ThinkingStore memory.ThinkingStoreConfig `mapstructure:"thinking_store" yaml:"thinking_store"`
 	Tagging       tagging.Config             `mapstructure:"tagging" yaml:"tagging"`
+	Routing       routing.Config             `mapstructure:"routing" yaml:"routing,omitempty"`
 	Transformers  transformer.Config         `mapstructure:"transformers" yaml:"transformers"`
 	Video         VideoConfig                `mapstructure:"video" yaml:"video"`
 }
 
 type ServerConfig struct {
-	Port    int    `mapstructure:"port"`
-	Host    string `mapstructure:"host"`
-	APIPort int    `mapstructure:"api_port"`
-	APIHost string `mapstructure:"api_host"`
+	Port     int        `mapstructure:"port" yaml:"port"`
+	Host     string     `mapstructure:"host" yaml:"host"`
+	APIPort  int        `mapstructure:"api_port" yaml:"api_port"`
+	APIHost  string     `mapstructure:"api_host" yaml:"api_host"`
+	WebUIDir string     `mapstructure:"webui_dir" yaml:"webui_dir,omitempty"`
+	Auth     AuthConfig `mapstructure:"auth" yaml:"auth,omitempty"`
+}
+
+// AuthConfig controls authentication for the internal Management API and embedded WebUI.
+type AuthConfig struct {
+	// Enabled explicitly toggles authentication. When nil, auth is automatically
+	// enabled if Password or Token is non-empty.
+	Enabled         *bool  `mapstructure:"enabled" json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	Username        string `mapstructure:"username" json:"username,omitempty" yaml:"username,omitempty"`
+	Password        string `mapstructure:"password" json:"password,omitempty" yaml:"password,omitempty"`
+	Token           string `mapstructure:"token" json:"token,omitempty" yaml:"token,omitempty"`
+	SessionTTLHours int    `mapstructure:"session_ttl_hours" json:"session_ttl_hours,omitempty" yaml:"session_ttl_hours,omitempty"`
+}
+
+func (a AuthConfig) IsEnabled() bool {
+	if a.Enabled != nil {
+		return *a.Enabled
+	}
+	return strings.TrimSpace(a.Password) != "" || strings.TrimSpace(a.Token) != ""
 }
 
 type GatewayConfig struct {
@@ -32,6 +54,14 @@ type GatewayConfig struct {
 	Path     string `mapstructure:"path" json:"path" yaml:"path"`
 	Upstream string `mapstructure:"upstream" json:"upstream" yaml:"upstream"`
 	Type     string `mapstructure:"type" json:"type" yaml:"type"`
+	// Passthrough forwards request/response bodies without Anthropic body/SSE rewriting.
+	Passthrough bool `mapstructure:"passthrough" json:"passthrough,omitempty" yaml:"passthrough,omitempty"`
+	// DefaultAction controls behavior when no routing rule matches: "" / "fallback" (default) or "block".
+	DefaultAction       string `mapstructure:"default_action" json:"default_action,omitempty" yaml:"default_action,omitempty"`
+	APIKey              string `mapstructure:"api_key" json:"api_key,omitempty" yaml:"api_key,omitempty"`
+	AuthHeader          string `mapstructure:"auth_header" json:"auth_header,omitempty" yaml:"auth_header,omitempty"`
+	DefaultBlockStatus  int    `mapstructure:"default_block_status" json:"default_block_status,omitempty" yaml:"default_block_status,omitempty"`
+	DefaultBlockMessage string `mapstructure:"default_block_message" json:"default_block_message,omitempty" yaml:"default_block_message,omitempty"`
 	// Protocol turns this gateway into a protocol adapter instead of a
 	// transparent proxy. Empty keeps the existing transparent behavior.
 	Protocol string              `mapstructure:"protocol" json:"protocol" yaml:"protocol"`
@@ -90,6 +120,10 @@ func Load(configPath string) (*Config, error) {
 	viper.SetDefault("server.host", "0.0.0.0")
 	viper.SetDefault("server.api_port", 9001)
 	viper.SetDefault("server.api_host", "0.0.0.0")
+	viper.SetDefault("server.auth.username", "admin")
+	viper.SetDefault("server.auth.password", "")
+	viper.SetDefault("server.auth.token", "")
+	viper.SetDefault("server.auth.session_ttl_hours", 168)
 
 	// Logging defaults
 	viper.SetDefault("logging.enabled", true)

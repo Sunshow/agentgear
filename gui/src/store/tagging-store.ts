@@ -1,8 +1,9 @@
 import { create } from 'zustand'
 import { useLogStore } from './log-store'
+import { apiFetch } from '../lib/api-client'
 
 export type MatchOp = 'exists' | 'not_exists' | 'eq' | 'ne' | 'contains' | 'not_contains' | 'prefix' | 'suffix' | 'regex' | 'in' | 'not_in'
-export type MatcherType = 'header' | 'tag' | 'tags'
+export type MatcherType = 'header' | 'body_json' | 'tag' | 'tags' | 'tool' | 'tools'
 export type TagMatchOp = 'all' | 'any'
 
 export interface ValueMatcher {
@@ -64,7 +65,7 @@ export const useTaggingStore = create<TaggingState>((set, get) => ({
     const url = `${apiUrl}/api/tagging/rules`
     const startTime = Date.now()
     try {
-      const res = await fetch(url)
+      const res = await apiFetch(url)
       const data = await res.json()
       const duration = Date.now() - startTime
       useLogStore.getState().addLog({
@@ -92,7 +93,7 @@ export const useTaggingStore = create<TaggingState>((set, get) => ({
   fetchActualTags: async (apiUrl: string) => {
     const url = `${apiUrl}/api/tags`
     try {
-      const res = await fetch(url)
+      const res = await apiFetch(url)
       const data = await res.json()
       set({ actualTags: data.tags || [] })
     } catch (e) {
@@ -104,7 +105,7 @@ export const useTaggingStore = create<TaggingState>((set, get) => ({
     const url = `${apiUrl}/api/tagging/rules/${encodeURIComponent(rule.name)}`
     const startTime = Date.now()
     try {
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(rule),
@@ -145,7 +146,7 @@ export const useTaggingStore = create<TaggingState>((set, get) => ({
     const url = `${apiUrl}/api/tagging/rules/${encodeURIComponent(name)}`
     const startTime = Date.now()
     try {
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(rule),
@@ -186,7 +187,7 @@ export const useTaggingStore = create<TaggingState>((set, get) => ({
     const url = `${apiUrl}/api/tagging/rules/${encodeURIComponent(name)}`
     const startTime = Date.now()
     try {
-      const res = await fetch(url, { method: 'DELETE' })
+      const res = await apiFetch(url, { method: 'DELETE' })
       const duration = Date.now() - startTime
       let data = null
       if (!res.ok) {

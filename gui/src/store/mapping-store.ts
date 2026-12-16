@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { useLogStore } from './log-store'
+import { apiFetch } from '../lib/api-client'
 
 export interface MappingRule {
   name: string
@@ -43,7 +44,7 @@ export const useMappingStore = create<MappingState>((set, get) => ({
     const url = `${apiUrl}/api/mappings`
     const startTime = Date.now()
     try {
-      const res = await fetch(url)
+      const res = await apiFetch(url)
       const data = await res.json()
       const duration = Date.now() - startTime
       useLogStore.getState().addLog({
@@ -72,7 +73,7 @@ export const useMappingStore = create<MappingState>((set, get) => ({
     const url = `${apiUrl}/api/mappings`
     const startTime = Date.now()
     try {
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(mapping),
@@ -113,7 +114,7 @@ export const useMappingStore = create<MappingState>((set, get) => ({
     const url = `${apiUrl}/api/mappings/${encodeURIComponent(name)}`
     const startTime = Date.now()
     try {
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(mapping),
@@ -154,7 +155,7 @@ export const useMappingStore = create<MappingState>((set, get) => ({
     const url = `${apiUrl}/api/mappings/${encodeURIComponent(name)}`
     const startTime = Date.now()
     try {
-      const res = await fetch(url, { method: 'DELETE' })
+      const res = await apiFetch(url, { method: 'DELETE' })
       const duration = Date.now() - startTime
       let data = null
       if (!res.ok) {

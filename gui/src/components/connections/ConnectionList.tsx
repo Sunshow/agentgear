@@ -85,6 +85,7 @@ function StatusBadge({ status }: { status: string }) {
         'rounded px-1.5 py-0.5 text-[10px] font-medium',
         status === 'completed' && 'bg-green-500/20 text-green-600',
         status === 'pending' && 'bg-yellow-500/20 text-yellow-600',
+        status === 'blocked' && 'bg-orange-500/20 text-orange-600',
         status === 'error' && 'bg-red-500/20 text-red-600'
       )}
     >

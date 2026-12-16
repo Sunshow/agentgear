@@ -73,7 +73,7 @@ export function GatewayList() {
                 )}
               >
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{gw.name}</span>
                     <span
                       className={cn(
@@ -85,6 +85,20 @@ export function GatewayList() {
                     >
                       {gw.enabled ? 'Enabled' : 'Disabled'}
                     </span>
+                    {gw.passthrough && (
+                      <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-xs text-cyan-600 dark:text-cyan-400">
+                        Raw Passthrough
+                      </span>
+                    )}
+                    {gw.default_action === 'block' ? (
+                      <span className="rounded bg-red-500/20 px-1.5 py-0.5 text-xs text-red-600 dark:text-red-400">
+                        Unmatched: Block ({gw.default_block_status || 403})
+                      </span>
+                    ) : (
+                      <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-xs text-indigo-600 dark:text-indigo-400">
+                        Unmatched: Fallback
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-1">
                     <span className="mr-2 text-xs text-muted-foreground">{gw.timeout}s</span>
@@ -110,8 +124,10 @@ export function GatewayList() {
                     <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{gw.path}/*</code>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-muted-foreground">Upstream:</span>
-                    <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{gw.upstream}</code>
+                    <span className="text-muted-foreground">Default Upstream:</span>
+                    <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
+                      {gw.upstream || '(none - routed targets must specify upstream)'}
+                    </code>
                   </div>
                   {gw.protocol && (
                     <div className="flex items-center gap-2">

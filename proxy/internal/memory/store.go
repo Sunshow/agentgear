@@ -29,10 +29,15 @@ type ConnectionInfo struct {
 	TransformedRequestBody  []byte `json:"transformed_request_body,omitempty"`
 	TransformedResponseBody []byte `json:"transformed_response_body,omitempty"`
 
-	TransformedRequest  bool     `json:"transformed_request"`
-	TransformedResponse bool     `json:"transformed_response"`
+	TransformedRequest          bool     `json:"transformed_request"`
+	TransformedResponse         bool     `json:"transformed_response"`
 	AppliedRequestTransformers  []string `json:"applied_request_transformers,omitempty"`
 	AppliedResponseTransformers []string `json:"applied_response_transformers,omitempty"`
+
+	MatchedRoute   string `json:"matched_route,omitempty"`
+	RouteAction    string `json:"route_action,omitempty"`
+	TargetName     string `json:"target_name,omitempty"`
+	TargetUpstream string `json:"target_upstream,omitempty"`
 
 	ParsedData *ParsedData `json:"parsed_data,omitempty"`
 }

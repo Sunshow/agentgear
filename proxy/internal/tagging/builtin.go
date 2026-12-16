@@ -72,6 +72,22 @@ var BuiltinRules = []Rule{
 		Tags: []string{"$a_claudecode"},
 	},
 	{
+		Name:     "$A_Codex",
+		Priority: -1000,
+		Builtin:  true,
+		Matchers: []Matcher{
+			{
+				Type: MatcherTypeHeader,
+				Key:  "User-Agent",
+				Match: ValueMatcher{
+					Op:    MatchOpRegex,
+					Value: `^(codex_cli_rs|codex-cli|Codex Desktop)/\d+\.\d+\.\d+`,
+				},
+			},
+		},
+		Tags: []string{"$a_codex"},
+	},
+	{
 		Name:     "$P_Anthropic",
 		Priority: -1000,
 		Builtin:  true,

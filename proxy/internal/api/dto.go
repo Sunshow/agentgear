@@ -35,6 +35,11 @@ type ConnectionDTO struct {
 	TransformedRequestBody  string `json:"transformed_request_body,omitempty"`
 	TransformedResponseBody string `json:"transformed_response_body,omitempty"`
 
+	MatchedRoute   string `json:"matched_route,omitempty"`
+	RouteAction    string `json:"route_action,omitempty"`
+	TargetName     string `json:"target_name,omitempty"`
+	TargetUpstream string `json:"target_upstream,omitempty"`
+
 	ParsedData *ParsedDataDTO `json:"parsed_data,omitempty"`
 }
 
@@ -100,8 +105,12 @@ func ToConnectionDTO(conn *memory.ConnectionInfo) ConnectionDTO {
 		TransformedResponse:          conn.TransformedResponse,
 		AppliedRequestTransformers:   conn.AppliedRequestTransformers,
 		AppliedResponseTransformers:  conn.AppliedResponseTransformers,
-		TransformedRequestBody:       string(conn.TransformedRequestBody),
-		TransformedResponseBody:      string(conn.TransformedResponseBody),
+		TransformedRequestBody:      string(conn.TransformedRequestBody),
+		TransformedResponseBody:     string(conn.TransformedResponseBody),
+		MatchedRoute:                conn.MatchedRoute,
+		RouteAction:                 conn.RouteAction,
+		TargetName:                  conn.TargetName,
+		TargetUpstream:              conn.TargetUpstream,
 	}
 
 	if len(conn.RequestTools) > 0 {

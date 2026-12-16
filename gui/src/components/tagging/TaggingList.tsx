@@ -11,13 +11,15 @@ import { TagGroup } from '../ui/tag-group'
 function formatMatcher(m: Matcher): string {
   switch (m.type) {
     case 'header':
-      return `header(${m.key}) ${m.match?.op || ''} ${m.match?.value ? `"${m.match.value}"` : ''}`
+      return `header(${m.key}) ${m.match?.op || ''} ${m.match?.value ? `"${m.match.value}"` : m.match?.values?.length ? `[${m.match.values.join(', ')}]` : ''}`
+    case 'body_json':
+      return `body_json(${m.key}) ${m.match?.op || ''} ${m.match?.value ? `"${m.match.value}"` : m.match?.values?.length ? `[${m.match.values.join(', ')}]` : ''}`
     case 'tag':
       return `tag: ${m.tag}`
     case 'tags':
       return `tags(${m.tag_op || 'all'}): ${m.tags?.join(', ')}`
     default:
-      return 'unknown'
+      return `${m.type}`
   }
 }
 

@@ -14,6 +14,10 @@ services:
       - AGENTGEAR_SERVER_HOST=0.0.0.0
       - AGENTGEAR_SERVER_API_PORT=9001
       - AGENTGEAR_SERVER_API_HOST=0.0.0.0
+      # 取消注释以下环境变量即可启用 9001 端口 WebUI 与管理 API 登录认证:
+      # - AGENTGEAR_SERVER_AUTH_USERNAME=admin
+      # - AGENTGEAR_SERVER_AUTH_PASSWORD=change_me_strong_password
+      # - AGENTGEAR_SERVER_AUTH_TOKEN=
       - AGENTGEAR_LOGGING_ENABLED=false
       - AGENTGEAR_LOGGING_DIR=/app/logs
       - AGENTGEAR_MEMORY_MAX_CONNECTIONS=1000
@@ -21,7 +25,7 @@ services:
       - AGENTGEAR_THINKING_STORE_PERSIST_PATH=/app/data/thinking_store.db
     volumes:
       - ./logs:/app/logs        # 确保宿主机目录权限: sudo chown -R 1000:1000 ./logs
-      - ./proxy/configs/config.yaml:/app/configs/config.yaml:ro
+      - ./proxy/configs/config.yaml:/app/configs/config.yaml # 如需通过 9001 端口 WebUI 保存配置请保持可写（勿加 :ro）
       - ./data:/app/data        # 确保宿主机目录权限: sudo chown -R 1000:1000 ./data
     restart: unless-stopped
     healthcheck:

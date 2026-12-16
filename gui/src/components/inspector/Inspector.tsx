@@ -135,6 +135,36 @@ export function Inspector() {
         <TabsContent value="tags" className="flex-1 overflow-hidden">
           <PageContainer className="p-3">
             <div className="space-y-4">
+              <Section title="Routing Decision">
+                {connection.route_action ? (
+                  <div className="rounded-md border bg-muted/30 p-2.5 text-xs space-y-1">
+                    <div>
+                      <span className="text-muted-foreground">Action: </span>
+                      <span className="font-semibold uppercase">{connection.route_action}</span>
+                    </div>
+                    {connection.matched_route && (
+                      <div>
+                        <span className="text-muted-foreground">Matched Rule: </span>
+                        <code>{connection.matched_route}</code>
+                      </div>
+                    )}
+                    {connection.target_name && (
+                      <div>
+                        <span className="text-muted-foreground">Target: </span>
+                        <code>{connection.target_name}</code>
+                      </div>
+                    )}
+                    {connection.target_upstream && (
+                      <div>
+                        <span className="text-muted-foreground">Upstream URL: </span>
+                        <code className="break-all">{connection.target_upstream}</code>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Default gateway forwarding</p>
+                )}
+              </Section>
               <Section title={`Tags (${connection.tags?.length || 0})`}>
                 {connection.tags && connection.tags.length > 0 ? (
                   <TagGroup tags={connection.tags} showLabels={true} size="sm" />

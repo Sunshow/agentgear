@@ -76,7 +76,7 @@ const MATCH_OPS: { value: MatchOp; label: string }[] = [
 function createEmptyMatcher(): Matcher {
   return {
     type: 'header',
-    key: '',
+    key: 'User-Agent',
     match: { op: 'contains', value: '' },
   }
 }
@@ -127,7 +127,7 @@ export function TaggingForm({ open, onClose, rule }: TaggingFormProps) {
     setSaving(true)
 
     const validMatchers = matchers.filter((m) => {
-      if (m.type === 'header') return m.key && m.match?.op
+      if (m.type === 'header' || m.type === 'body_json') return m.key && m.match?.op
       if (m.type === 'tag') return m.tag
       if (m.type === 'tags') return m.tags && m.tags.length > 0
       return false
@@ -314,7 +314,9 @@ interface MatcherEditorProps {
 function MatcherEditor({ matcher, onChange, onRemove, canRemove, availableTags }: MatcherEditorProps) {
   const handleTypeChange = (type: MatcherType) => {
     if (type === 'header') {
-      onChange({ type, key: '', match: { op: 'contains', value: '' }, tag: undefined, tags: undefined, tag_op: undefined })
+      onChange({ type, key: 'User-Agent', match: { op: 'contains', value: '' }, tag: undefined, tags: undefined, tag_op: undefined })
+    } else if (type === 'body_json') {
+      onChange({ type, key: 'model', match: { op: 'contains', value: '' }, tag: undefined, tags: undefined, tag_op: undefined })
     } else if (type === 'tag') {
       onChange({ type, tag: '', key: undefined, match: undefined, tags: undefined, tag_op: undefined })
     } else if (type === 'tags') {
@@ -331,19 +333,20 @@ function MatcherEditor({ matcher, onChange, onRemove, canRemove, availableTags }
             onChange={(e) => handleTypeChange(e.target.value as MatcherType)}
             className="w-auto h-9"
           >
-            <option value="header">Header</option>
+            <option value="header">Header (e.g. User-Agent)</option>
+            <option value="body_json">Body JSON (e.g. model)</option>
             <option value="tag">Tag</option>
             <option value="tags">Tags</option>
           </Select>
 
           <div className="flex-1">
-            {matcher.type === 'header' && (
+            {(matcher.type === 'header' || matcher.type === 'body_json') && (
               <input
                 type="text"
                 value={matcher.key || ''}
                 onChange={(e) => onChange({ key: e.target.value })}
                 className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                placeholder="Header Key"
+                placeholder={matcher.type === 'header' ? 'Header Key (e.g., User-Agent)' : 'JSON Path (e.g., model)'}
               />
             )}
             {matcher.type === 'tag' && (
@@ -365,7 +368,7 @@ function MatcherEditor({ matcher, onChange, onRemove, canRemove, availableTags }
           )}
         </div>
 
-        {matcher.type === 'header' && (
+        {(matcher.type === 'header' || matcher.type === 'body_json') && (
           <HeaderMatcherOpFields matcher={matcher} onChange={onChange} />
         )}
       </div>

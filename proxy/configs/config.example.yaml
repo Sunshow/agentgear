@@ -12,8 +12,16 @@
 server:
   port: 9000              # Proxy server port
   host: "0.0.0.0"         # Proxy server bind address
-  api_port: 9001          # Internal API port (for management/monitoring)
-  api_host: "0.0.0.0"     # Internal API bind address
+  api_port: 9001          # Internal API & embedded WebUI port (open http://127.0.0.1:9001 in browser)
+  api_host: "0.0.0.0"     # Internal API & WebUI bind address
+  # WebUI & Management API authentication (also configurable via AGENTGEAR_SERVER_AUTH_*)
+  # Auto-enabled whenever `password` or `token` is set (unless `enabled: false`).
+  auth:
+    # enabled: true
+    username: "admin"
+    password: ""          # Set a strong password to enable WebUI login
+    token: ""             # Optional static Bearer API token for CLI/automation
+    session_ttl_hours: 168
 
 # -----------------------------------------------------------------------------
 # Gateway Configuration
@@ -90,6 +98,39 @@ gateways:
   #   video:
   #     models:
   #       wan3.0-video: "wan-3.0"
+
+  # Example: Raw Passthrough UA Router gateway (e.g. used behind sub2api)
+  # - name: "sub2api-router"
+  #   path: "/router"
+  #   upstream: "http://127.0.0.1:8080"
+  #   passthrough: true                     # Byte-for-byte request/SSE passthrough (OpenAI & Anthropic compatible)
+  #   default_action: "block"               # "fallback" (default) | "block" (403 whitelist mode when no route matches)
+  #   default_block_status: 403
+  #   default_block_message: "Client User-Agent is not allowed"
+  #   timeout: 300
+  #   enabled: true
+
+# -----------------------------------------------------------------------------
+# Routing & Shunting Rules (Tag / User-Agent Based)
+# -----------------------------------------------------------------------------
+# Route requests to different upstreams/API keys or block disallowed clients
+# based on tags produced by the Tagging System (e.g. $a_claudecode, $a_codex,
+# $a_opencode, $a_droid, or custom User-Agent rules).
+routing:
+  rules: []
+  # Example:
+  # - name: "codex_pool"
+  #   priority: 10
+  #   enabled: true
+  #   gateways: ["sub2api-router"]
+  #   tags: ["$a_codex"]
+  #   action: "route"                       # "route" | "block"
+  #   strategy: "round_robin"               # "failover" | "round_robin"
+  #   targets:
+  #     - name: "pool-a-1"
+  #       upstream: ""                      # Empty inherits gateway's upstream
+  #       api_key: "sk-internal-pool-a-1"
+  #       auth_header: "auto"               # "auto" | "authorization" | "x-api-key" | "both"
 
 # -----------------------------------------------------------------------------
 # Video protocol adapters (shared settings)

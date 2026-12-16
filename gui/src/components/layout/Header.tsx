@@ -1,9 +1,10 @@
-import { Plug, RotateCw, Save, ScrollText, Sun, Moon, Monitor } from 'lucide-react'
+import { Plug, RotateCw, Save, ScrollText, Sun, Moon, Monitor, LogOut, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { useConnectionStore } from '../../store/connection-store'
 import { useGatewayStore } from '../../store/gateway-store'
 import { useLogStore } from '../../store/log-store'
 import { useThemeStore } from '../../store/theme-store'
+import { useAuthStore } from '../../store/auth-store'
 import { Sheet } from '../ui/sheet'
 import { LogPanel } from '../logs/LogPanel'
 import { cn } from '../../lib/utils'
@@ -13,6 +14,13 @@ export function Header() {
   const { restartProxy, restarting, saveConfig, saving } = useGatewayStore()
   const { unreadCount, isOpen, setOpen } = useLogStore()
   const { theme, setTheme } = useThemeStore()
+  const { authEnabled, authenticated, username, logout } = useAuthStore()
+
+  const handleLogout = async () => {
+    disconnect()
+    await logout(apiUrl)
+    toast.success('Signed out')
+  }
 
   const handleRestart = () => {
     restartProxy(apiUrl)
@@ -100,6 +108,27 @@ export function Header() {
             <RotateCw className={cn('h-3.5 w-3.5', restarting && 'animate-spin')} />
             {restarting ? 'Restarting...' : 'Restart'}
           </button>
+          {authEnabled && authenticated && (
+            <div className="ml-1 flex items-center gap-1.5 border-l pl-2">
+              <span
+                className="inline-flex h-7 items-center gap-1 rounded-md bg-muted px-2 text-xs text-muted-foreground"
+                title={`Signed in as ${username}`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-green-500" />
+                {username}
+              </span>
+              <button
+                onClick={handleLogout}
+                className={cn(
+                  'flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors',
+                  'border-border bg-background text-muted-foreground hover:bg-red-500/10 hover:text-red-500'
+                )}
+                title="Sign out"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
       <Sheet open={isOpen} onClose={() => setOpen(false)} title="Proxy Logs" width="w-[480px]">

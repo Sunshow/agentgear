@@ -3,6 +3,9 @@ package cmd
 import (
 	"fmt"
 	"log"
+	"net/http"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -13,6 +16,7 @@ import (
 	"github.com/sunshow/agentgear/proxy/internal/logger"
 	"github.com/sunshow/agentgear/proxy/internal/memory"
 	"github.com/sunshow/agentgear/proxy/internal/proxy"
+	"github.com/sunshow/agentgear/proxy/internal/routing"
 	"github.com/sunshow/agentgear/proxy/internal/tagging"
 	"github.com/sunshow/agentgear/proxy/internal/transformer"
 	"github.com/sunshow/agentgear/proxy/internal/video"
@@ -65,6 +69,7 @@ func runServe(cmd *cobra.Command, args []string) {
 	log.Printf("Memory: max_connections=%d, retention=%dm", cfg.Memory.MaxConnections, cfg.Memory.RetentionMinutes)
 	log.Printf("ThinkingStore: max_entries=%d, ttl=%dm", cfg.ThinkingStore.MaxEntries, cfg.ThinkingStore.EntryTTLMinutes)
 	log.Printf("Tagging: %d rules", len(cfg.Tagging.Rules))
+	log.Printf("Routing: %d rules", len(cfg.Routing.Rules))
 	log.Printf("Transformers: %d definitions, %d mappings", len(cfg.Transformers.Definitions), len(cfg.Transformers.Mappings))
 	log.Printf("===========================\n")
 
@@ -94,6 +99,9 @@ func runServe(cmd *cobra.Command, args []string) {
 	// Initialize tagging engine
 	taggingEngine := tagging.NewEngine(cfg.Tagging)
 
+	// Initialize routing engine
+	routingEngine := routing.NewEngine(cfg.Routing)
+
 	// Initialize transformer registry (always initialize for API management)
 	transformerRegistry := transformer.NewRegistry(cfg.Transformers)
 
@@ -101,43 +109,18 @@ func runServe(cmd *cobra.Command, args []string) {
 	wsHub := api.NewWSHub(businessLogger.Logger)
 	go wsHub.Run()
 
-	// Start API server in goroutine
-	if cfg.Server.APIPort > 0 {
-		apiServer := api.NewServer(api.Config{
-			Host:              cfg.Server.APIHost,
-			Port:              cfg.Server.APIPort,
-			Store:             memoryStore,
-			Tagging:           taggingEngine,
-			Transformer:       transformerRegistry,
-			ConfigWriter:      configWriter,
-			Logger:            businessLogger.Logger,
-			SessionLogEnabled: &sessionLogEnabled,
-		})
-		apiServer.SetWSHub(wsHub)
-
-		go func() {
-			if err := apiServer.Run(); err != nil {
-				businessLogger.Sugar().Errorf("API server error: %v", err)
-			}
-		}()
-		businessLogger.Sugar().Infof("API server starting on %s:%d", cfg.Server.APIHost, cfg.Server.APIPort)
-	}
-
-	// Start proxy server
-	gin.SetMode(gin.ReleaseMode)
-	r := gin.New()
-	r.Use(gin.Recovery())
-
-	r.GET("/health", func(c *gin.Context) {
-		c.JSON(200, gin.H{"status": "ok"})
-	})
-
 	// Video protocol gateways share one task store. bbolt allows a single
 	// process-wide open of the file, so the store is created once and passed
 	// to every adapter.
-	var videoStore *video.Store
-	var videoAdapters []video.Adapter
+	var (
+		routerMu      sync.Mutex
+		videoStore    *video.Store
+		videoAdapters []video.Adapter
+		activeRouter  atomic.Pointer[gin.Engine]
+	)
 	defer func() {
+		routerMu.Lock()
+		defer routerMu.Unlock()
 		for _, adapter := range videoAdapters {
 			if err := adapter.Close(); err != nil {
 				businessLogger.Sugar().Errorf("video adapter close error: %v", err)
@@ -150,81 +133,155 @@ func runServe(cmd *cobra.Command, args []string) {
 		}
 	}()
 
-	// Register gateway routes. A gateway with protocol set is a protocol
-	// adapter (doubao, ali, ...); otherwise it stays a transparent proxy.
-	enabledGateways := 0
-	for _, gw := range cfg.Gateways {
-		if !gw.Enabled {
-			continue
-		}
-		enabledGateways++
+	buildAndSwapProxyRouter := func() (int, error) {
+		routerMu.Lock()
+		defer routerMu.Unlock()
 
-		if gw.Protocol != "" {
-			if videoStore == nil {
-				opened, err := video.OpenStore(cfg.Video.StorePath, time.Duration(cfg.Video.TaskTTLHours)*time.Hour)
-				if err != nil {
-					log.Fatalf("failed to open video task store: %v", err)
-				}
-				videoStore = opened
-			}
-			apiKey := cfg.Video.APIKey
-			publicBaseURL := cfg.Video.PublicBaseURL
-			var models map[string]string
-			if gw.Video != nil {
-				if gw.Video.APIKey != "" {
-					apiKey = gw.Video.APIKey
-				}
-				if gw.Video.PublicBaseURL != "" {
-					publicBaseURL = gw.Video.PublicBaseURL
-				}
-				models = gw.Video.Models
-			}
-			createTimeout := time.Duration(cfg.Video.CreateTimeoutSeconds) * time.Second
-			if gw.Timeout > 0 {
-				createTimeout = time.Duration(gw.Timeout) * time.Second
-			}
-			videoAdapter, err := video.NewAdapter(video.Config{
-				Protocol:      gw.Protocol,
-				Prefix:        gw.Path,
-				Upstream:      gw.Upstream,
-				APIKey:        apiKey,
-				PublicBaseURL: publicBaseURL,
-				Store:         videoStore,
-				StorePath:     cfg.Video.StorePath,
-				TaskTTL:       time.Duration(cfg.Video.TaskTTLHours) * time.Hour,
-				CreateTimeout: createTimeout,
-				QueryTimeout:  time.Duration(cfg.Video.QueryTimeoutSeconds) * time.Second,
-				CacheTTL:      time.Duration(cfg.Video.CacheTTLMs) * time.Millisecond,
-				Models:        models,
-			}, businessLogger.Logger)
-			if err != nil {
-				log.Fatalf("failed to start video gateway %s: %v", gw.Name, err)
-			}
-			videoAdapter.Register(r)
-			videoAdapters = append(videoAdapters, videoAdapter)
-			businessLogger.Sugar().Infof("Video gateway '%s' registered: %s/* protocol=%s -> %s",
-				gw.Name, gw.Path, gw.Protocol, gw.Upstream)
-			continue
-		}
+		gin.SetMode(gin.ReleaseMode)
+		r := gin.New()
+		r.Use(gin.Recovery())
 
-		proxyHandler := proxy.NewHandler(proxy.Config{
-			GatewayName:         gw.Name,
-			GatewayPath:         gw.Path,
-			UpstreamURL:         gw.Upstream,
-			UpstreamType:        gw.Type,
-			Timeout:             time.Duration(gw.Timeout) * time.Second,
-			BusinessLogger:      businessLogger.Logger,
-			LogDir:              cfg.Logging.Dir,
-			LogEnabled:          &sessionLogEnabled,
-			MemoryStore:         memoryStore,
-			ThinkingStore:       thinkingStore,
-			TaggingEngine:       taggingEngine,
-			TransformerRegistry: transformerRegistry,
-			WSHub:               wsHub,
+		r.GET("/health", func(c *gin.Context) {
+			c.JSON(200, gin.H{"status": "ok"})
 		})
 
-		r.Any(gw.Path+"/*path", proxyHandler.ProxyRequest)
-		businessLogger.Sugar().Infof("Gateway '%s' registered: %s/* -> %s", gw.Name, gw.Path, gw.Upstream)
+		var newVideoAdapters []video.Adapter
+		enabledGateways := 0
+		gateways := configWriter.GetGateways()
+
+		for _, gw := range gateways {
+			if !gw.Enabled {
+				continue
+			}
+			enabledGateways++
+
+			if gw.Protocol != "" {
+				if videoStore == nil {
+					opened, err := video.OpenStore(cfg.Video.StorePath, time.Duration(cfg.Video.TaskTTLHours)*time.Hour)
+					if err != nil {
+						return 0, fmt.Errorf("failed to open video task store: %w", err)
+					}
+					videoStore = opened
+				}
+				apiKey := cfg.Video.APIKey
+				publicBaseURL := cfg.Video.PublicBaseURL
+				var models map[string]string
+				if gw.Video != nil {
+					if gw.Video.APIKey != "" {
+						apiKey = gw.Video.APIKey
+					}
+					if gw.Video.PublicBaseURL != "" {
+						publicBaseURL = gw.Video.PublicBaseURL
+					}
+					models = gw.Video.Models
+				}
+				createTimeout := time.Duration(cfg.Video.CreateTimeoutSeconds) * time.Second
+				if gw.Timeout > 0 {
+					createTimeout = time.Duration(gw.Timeout) * time.Second
+				}
+				videoAdapter, err := video.NewAdapter(video.Config{
+					Protocol:      gw.Protocol,
+					Prefix:        gw.Path,
+					Upstream:      gw.Upstream,
+					APIKey:        apiKey,
+					PublicBaseURL: publicBaseURL,
+					Store:         videoStore,
+					StorePath:     cfg.Video.StorePath,
+					TaskTTL:       time.Duration(cfg.Video.TaskTTLHours) * time.Hour,
+					CreateTimeout: createTimeout,
+					QueryTimeout:  time.Duration(cfg.Video.QueryTimeoutSeconds) * time.Second,
+					CacheTTL:      time.Duration(cfg.Video.CacheTTLMs) * time.Millisecond,
+					Models:        models,
+				}, businessLogger.Logger)
+				if err != nil {
+					return 0, fmt.Errorf("failed to start video gateway %s: %w", gw.Name, err)
+				}
+				videoAdapter.Register(r)
+				newVideoAdapters = append(newVideoAdapters, videoAdapter)
+				businessLogger.Sugar().Infof("Video gateway '%s' registered: %s/* protocol=%s -> %s",
+					gw.Name, gw.Path, gw.Protocol, gw.Upstream)
+				continue
+			}
+
+			proxyHandler := proxy.NewHandler(proxy.Config{
+				GatewayName:         gw.Name,
+				GatewayPath:         gw.Path,
+				UpstreamURL:         gw.Upstream,
+				UpstreamType:        gw.Type,
+				Passthrough:         gw.Passthrough,
+				DefaultAction:       gw.DefaultAction,
+				DefaultAPIKey:       gw.APIKey,
+				DefaultAuthHeader:   gw.AuthHeader,
+				DefaultBlockStatus:  gw.DefaultBlockStatus,
+				DefaultBlockMessage: gw.DefaultBlockMessage,
+				Timeout:             time.Duration(gw.Timeout) * time.Second,
+				BusinessLogger:      businessLogger.Logger,
+				LogDir:              cfg.Logging.Dir,
+				LogEnabled:          &sessionLogEnabled,
+				MemoryStore:         memoryStore,
+				ThinkingStore:       thinkingStore,
+				TaggingEngine:       taggingEngine,
+				RoutingEngine:       routingEngine,
+				TransformerRegistry: transformerRegistry,
+				WSHub:               wsHub,
+			})
+
+			mountPath := strings.TrimRight(gw.Path, "/")
+			pattern := mountPath + "/*path"
+			if mountPath == "" {
+				pattern = "/*path"
+			}
+			r.Any(pattern, proxyHandler.ProxyRequest)
+			businessLogger.Sugar().Infof("Gateway '%s' registered: %s -> %s (passthrough=%v, default_action=%s)",
+				gw.Name, pattern, gw.Upstream, gw.Passthrough, gw.DefaultAction)
+		}
+
+		oldAdapters := videoAdapters
+		videoAdapters = newVideoAdapters
+		activeRouter.Store(r)
+
+		for _, adapter := range oldAdapters {
+			_ = adapter.Close()
+		}
+
+		return enabledGateways, nil
+	}
+
+	enabledGateways, err := buildAndSwapProxyRouter()
+	if err != nil {
+		log.Fatalf("%v", err)
+	}
+
+	// Start API & WebUI server in goroutine
+	if cfg.Server.APIPort > 0 {
+		apiServer := api.NewServer(api.Config{
+			Host:              cfg.Server.APIHost,
+			Port:              cfg.Server.APIPort,
+			Store:             memoryStore,
+			Tagging:           taggingEngine,
+			Routing:           routingEngine,
+			Transformer:       transformerRegistry,
+			ConfigWriter:      configWriter,
+			Auth:              cfg.Server.Auth,
+			Logger:            businessLogger.Logger,
+			SessionLogEnabled: &sessionLogEnabled,
+			WebUIDir:          cfg.Server.WebUIDir,
+			OnGatewaysChanged: func() error {
+				_, reloadErr := buildAndSwapProxyRouter()
+				if reloadErr != nil {
+					businessLogger.Sugar().Errorf("failed to hot-reload gateways: %v", reloadErr)
+				}
+				return reloadErr
+			},
+		})
+		apiServer.SetWSHub(wsHub)
+
+		go func() {
+			if err := apiServer.Run(); err != nil {
+				businessLogger.Sugar().Errorf("API server error: %v", err)
+			}
+		}()
+		businessLogger.Sugar().Infof("API & WebUI server starting on http://%s:%d", cfg.Server.APIHost, cfg.Server.APIPort)
 	}
 
 	if enabledGateways == 0 {
@@ -234,7 +291,18 @@ func runServe(cmd *cobra.Command, args []string) {
 	addr := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
 	businessLogger.Sugar().Infof("AgentGear proxy starting on %s with %d gateway(s)", addr, enabledGateways)
 
-	if err := r.Run(addr); err != nil {
+	proxyHTTPServer := &http.Server{
+		Addr: addr,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if r := activeRouter.Load(); r != nil {
+				r.ServeHTTP(w, req)
+				return
+			}
+			http.Error(w, "proxy router not ready", http.StatusServiceUnavailable)
+		}),
+	}
+
+	if err := proxyHTTPServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("failed to start server: %v", err)
 	}
 }

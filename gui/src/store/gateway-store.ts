@@ -1,11 +1,18 @@
 import { create } from 'zustand'
 import { useLogStore } from './log-store'
+import { apiFetch } from '../lib/api-client'
 
 export interface GatewayConfig {
   name: string
   path: string
   upstream: string
   type: string
+  passthrough?: boolean
+  default_action?: '' | 'fallback' | 'block'
+  api_key?: string
+  auth_header?: 'auto' | 'authorization' | 'x-api-key' | 'both'
+  default_block_status?: number
+  default_block_message?: string
   /** Non-empty turns the gateway into a protocol adapter (doubao, ali, ...). */
   protocol?: string
   video?: {
@@ -50,7 +57,7 @@ export const useGatewayStore = create<GatewayState>((set, get) => ({
     const url = `${apiUrl}/api/gateways`
     const startTime = Date.now()
     try {
-      const res = await fetch(url)
+      const res = await apiFetch(url)
       const data = await res.json()
       const duration = Date.now() - startTime
       useLogStore.getState().addLog({
@@ -80,7 +87,7 @@ export const useGatewayStore = create<GatewayState>((set, get) => ({
     const url = `${apiUrl}/api/gateways`
     const startTime = Date.now()
     try {
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(gw),
@@ -122,7 +129,7 @@ export const useGatewayStore = create<GatewayState>((set, get) => ({
     const url = `${apiUrl}/api/gateways/${encodeURIComponent(name)}`
     const startTime = Date.now()
     try {
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(gw),
@@ -164,7 +171,7 @@ export const useGatewayStore = create<GatewayState>((set, get) => ({
     const url = `${apiUrl}/api/gateways/${encodeURIComponent(name)}`
     const startTime = Date.now()
     try {
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method: 'DELETE',
       })
       const duration = Date.now() - startTime
@@ -206,7 +213,7 @@ export const useGatewayStore = create<GatewayState>((set, get) => ({
     const url = `${apiUrl}/api/restart`
     const startTime = Date.now()
     try {
-      const res = await fetch(url, { method: 'POST' })
+      const res = await apiFetch(url, { method: 'POST' })
       const duration = Date.now() - startTime
       useLogStore.getState().addLog({
         method: 'POST',
@@ -236,7 +243,7 @@ export const useGatewayStore = create<GatewayState>((set, get) => ({
     const url = `${apiUrl}/api/config/save`
     const startTime = Date.now()
     try {
-      const res = await fetch(url, { method: 'POST' })
+      const res = await apiFetch(url, { method: 'POST' })
       const data = await res.json()
       const duration = Date.now() - startTime
       useLogStore.getState().addLog({

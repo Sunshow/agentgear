@@ -51,6 +51,7 @@ agentgear/
 |---------|---------|
 | 项目架构、模块关系 | `docs/architecture/overview.md` |
 | 标签系统（Tagging） | `docs/core-features/tagging.md` |
+| 分流路由与纯透明流转发（Routing & Passthrough） | `docs/core-features/routing.md` |
 | 转换器（Transformer） | `docs/core-features/transformers.md` |
 | 流式处理 | `docs/core-features/streaming.md` |
 | 内部 API 接口 | `docs/core-features/internal-api.md` |

@@ -8,8 +8,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/sunshow/agentgear/proxy/internal/config"
 	"github.com/sunshow/agentgear/proxy/internal/memory"
+	"github.com/sunshow/agentgear/proxy/internal/routing"
 	"github.com/sunshow/agentgear/proxy/internal/tagging"
 	"github.com/sunshow/agentgear/proxy/internal/transformer"
+	"github.com/sunshow/agentgear/proxy/internal/webui"
 	"go.uber.org/zap"
 )
 
@@ -17,10 +19,14 @@ type Server struct {
 	router            *gin.Engine
 	store             *memory.ConnectionStore
 	tagging           *tagging.Engine
+	routing           *routing.Engine
 	transformer       *transformer.Registry
 	configWriter      *config.ConfigWriter
+	auth              *AuthManager
 	logger            *zap.Logger
 	sessionLogEnabled *atomic.Bool
+	onGatewaysChanged func() error
+	webUIDir          string
 	addr              string
 }
 
@@ -29,10 +35,14 @@ type Config struct {
 	Port              int
 	Store             *memory.ConnectionStore
 	Tagging           *tagging.Engine
+	Routing           *routing.Engine
 	Transformer       *transformer.Registry
 	ConfigWriter      *config.ConfigWriter
+	Auth              config.AuthConfig
 	Logger            *zap.Logger
 	SessionLogEnabled *atomic.Bool
+	OnGatewaysChanged func() error
+	WebUIDir          string
 }
 
 func NewServer(cfg Config) *Server {
@@ -41,14 +51,23 @@ func NewServer(cfg Config) *Server {
 	router.Use(gin.Recovery())
 	router.Use(corsMiddleware())
 
+	routingEngine := cfg.Routing
+	if routingEngine == nil {
+		routingEngine = routing.NewEngine(routing.Config{})
+	}
+
 	s := &Server{
 		router:            router,
 		store:             cfg.Store,
 		tagging:           cfg.Tagging,
+		routing:           routingEngine,
 		transformer:       cfg.Transformer,
 		configWriter:      cfg.ConfigWriter,
+		auth:              NewAuthManager(cfg.Auth),
 		logger:            cfg.Logger,
 		sessionLogEnabled: cfg.SessionLogEnabled,
+		onGatewaysChanged: cfg.OnGatewaysChanged,
+		webUIDir:          cfg.WebUIDir,
 		addr:              fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
 	}
 
@@ -58,7 +77,14 @@ func NewServer(cfg Config) *Server {
 
 func corsMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Header("Access-Control-Allow-Origin", "*")
+		origin := c.GetHeader("Origin")
+		if origin != "" {
+			c.Header("Access-Control-Allow-Origin", origin)
+			c.Header("Vary", "Origin")
+			c.Header("Access-Control-Allow-Credentials", "true")
+		} else {
+			c.Header("Access-Control-Allow-Origin", "*")
+		}
 		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization")
 
@@ -72,9 +98,22 @@ func corsMiddleware() gin.HandlerFunc {
 }
 
 func (s *Server) setupRoutes() {
-	api := s.router.Group("/api")
+	// Public API endpoints
+	publicAPI := s.router.Group("/api")
 	{
-		api.GET("/health", s.healthCheck)
+		publicAPI.GET("/health", s.healthCheck)
+		publicAPI.GET("/auth/status", s.getAuthStatus)
+		publicAPI.POST("/auth/login", s.loginAuth)
+		publicAPI.POST("/auth/logout", s.logoutAuth)
+	}
+
+	// Protected management API endpoints
+	api := s.router.Group("/api")
+	api.Use(s.authMiddleware(false))
+	{
+		api.GET("/auth/settings", s.getAuthSettings)
+		api.PUT("/auth/settings", s.updateAuthSettings)
+
 		api.GET("/stats", s.getStats)
 
 		api.GET("/connections", s.listConnections)
@@ -100,6 +139,13 @@ func (s *Server) setupRoutes() {
 		api.PUT("/mappings/:name", s.updateMappingRule)
 		api.DELETE("/mappings/:name", s.deleteMappingRule)
 
+		// Routing rules API
+		api.GET("/routing/rules", s.listRoutingRules)
+		api.POST("/routing/rules", s.createRoutingRule)
+		api.PUT("/routing/rules/:name", s.updateRoutingRule)
+		api.DELETE("/routing/rules/:name", s.deleteRoutingRule)
+		api.POST("/routing/test", s.testRouting)
+
 		api.GET("/gateways", s.listGateways)
 		api.POST("/gateways", s.createGateway)
 		api.PUT("/gateways/:name", s.updateGateway)
@@ -112,6 +158,9 @@ func (s *Server) setupRoutes() {
 		api.GET("/session-log", s.getSessionLogStatus)
 		api.POST("/session-log", s.setSessionLogStatus)
 	}
+
+	// Serve embedded or custom WebUI SPA for all non-/api routes
+	webui.RegisterRoutes(s.router, s.webUIDir)
 }
 
 func (s *Server) Run() error {

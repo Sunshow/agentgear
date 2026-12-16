@@ -5,6 +5,7 @@ import (
 	"os"
 	"sync"
 
+	"github.com/sunshow/agentgear/proxy/internal/routing"
 	"github.com/sunshow/agentgear/proxy/internal/tagging"
 	"github.com/sunshow/agentgear/proxy/internal/transformer"
 	"gopkg.in/yaml.v3"
@@ -31,6 +32,10 @@ const (
 	updateTypeMappingAdd       updateType = "mapping_add"
 	updateTypeMappingUpdate    updateType = "mapping_update"
 	updateTypeMappingDelete    updateType = "mapping_delete"
+	updateTypeRoutingAdd       updateType = "routing_add"
+	updateTypeRoutingUpdate    updateType = "routing_update"
+	updateTypeRoutingDelete    updateType = "routing_delete"
+	updateTypeAuthUpdate       updateType = "auth_update"
 )
 
 type configUpdate struct {
@@ -52,6 +57,11 @@ type defUpdateData struct {
 type mappingUpdateData struct {
 	name    string
 	mapping transformer.MappingRule
+}
+
+type routingUpdateData struct {
+	name string
+	rule routing.Rule
 }
 
 func NewConfigWriter(path string, cfg *Config) *ConfigWriter {
@@ -105,6 +115,18 @@ func (w *ConfigWriter) processUpdates() {
 		case updateTypeMappingDelete:
 			name := update.data.(string)
 			err = w.deleteMapping(name)
+		case updateTypeRoutingAdd:
+			rule := update.data.(routing.Rule)
+			err = w.addRoutingRule(rule)
+		case updateTypeRoutingUpdate:
+			data := update.data.(routingUpdateData)
+			err = w.updateRoutingRule(data.name, data.rule)
+		case updateTypeRoutingDelete:
+			name := update.data.(string)
+			err = w.deleteRoutingRule(name)
+		case updateTypeAuthUpdate:
+			authCfg := update.data.(AuthConfig)
+			err = w.updateAuthConfig(authCfg)
 		}
 		if err == nil {
 			err = w.saveToFile()
@@ -398,3 +420,108 @@ func (w *ConfigWriter) GetMappings() []transformer.MappingRule {
 	copy(result, w.current.Transformers.Mappings)
 	return result
 }
+
+// Routing Rule methods
+
+func (w *ConfigWriter) addRoutingRule(rule routing.Rule) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	for _, existing := range w.current.Routing.Rules {
+		if existing.Name == rule.Name {
+			return errors.New("routing rule already exists")
+		}
+	}
+	w.current.Routing.Rules = append(w.current.Routing.Rules, rule)
+	return nil
+}
+
+func (w *ConfigWriter) updateRoutingRule(name string, rule routing.Rule) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	idx := -1
+	for i, existing := range w.current.Routing.Rules {
+		if existing.Name == name {
+			idx = i
+		} else if existing.Name == rule.Name {
+			return errors.New("routing rule already exists")
+		}
+	}
+	if idx < 0 {
+		return errors.New("routing rule not found")
+	}
+	w.current.Routing.Rules[idx] = rule
+	return nil
+}
+
+func (w *ConfigWriter) deleteRoutingRule(name string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	for i, existing := range w.current.Routing.Rules {
+		if existing.Name == name {
+			w.current.Routing.Rules = append(
+				w.current.Routing.Rules[:i],
+				w.current.Routing.Rules[i+1:]...,
+			)
+			return nil
+		}
+	}
+	return errors.New("routing rule not found")
+}
+
+func (w *ConfigWriter) AddRoutingRule(rule routing.Rule) error {
+	done := make(chan error, 1)
+	w.updateCh <- configUpdate{updateType: updateTypeRoutingAdd, data: rule, done: done}
+	return <-done
+}
+
+func (w *ConfigWriter) UpdateRoutingRule(name string, rule routing.Rule) error {
+	done := make(chan error, 1)
+	w.updateCh <- configUpdate{
+		updateType: updateTypeRoutingUpdate,
+		data:       routingUpdateData{name: name, rule: rule},
+		done:       done,
+	}
+	return <-done
+}
+
+func (w *ConfigWriter) DeleteRoutingRule(name string) error {
+	done := make(chan error, 1)
+	w.updateCh <- configUpdate{updateType: updateTypeRoutingDelete, data: name, done: done}
+	return <-done
+}
+
+func (w *ConfigWriter) GetRoutingRules() []routing.Rule {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	result := make([]routing.Rule, len(w.current.Routing.Rules))
+	copy(result, w.current.Routing.Rules)
+	return result
+}
+
+func (w *ConfigWriter) updateAuthConfig(authCfg AuthConfig) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.current.Server.Auth = authCfg
+	return nil
+}
+
+func (w *ConfigWriter) UpdateAuthConfig(authCfg AuthConfig) error {
+	done := make(chan error, 1)
+	w.updateCh <- configUpdate{updateType: updateTypeAuthUpdate, data: authCfg, done: done}
+	return <-done
+}
+
+func (w *ConfigWriter) GetAuthConfig() AuthConfig {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	cp := w.current.Server.Auth
+	if cp.Enabled != nil {
+		en := *cp.Enabled
+		cp.Enabled = &en
+	}
+	return cp
+}
+

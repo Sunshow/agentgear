@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import { useLogStore } from './log-store'
+import { useAuthStore } from './auth-store'
+import { apiFetch } from '../lib/api-client'
 
 export interface ConnectionInfo {
   id: string
@@ -25,6 +27,10 @@ export interface ConnectionInfo {
   transformed_response_body?: unknown
   applied_request_transformers?: string[]
   applied_response_transformers?: string[]
+  matched_route?: string
+  route_action?: string
+  target_name?: string
+  target_upstream?: string
   parsed_data?: ParsedData
 }
 
@@ -73,22 +79,59 @@ interface ConnectionState {
   clearConnections: () => Promise<void>
 }
 
+const API_URL_STORAGE_KEY = 'agentgear_api_url'
+
+export function detectDefaultApiUrl(): string {
+  if (typeof window !== 'undefined') {
+    const saved = window.localStorage.getItem(API_URL_STORAGE_KEY)
+    if (saved && saved.trim()) {
+      return saved.trim().replace(/\/+$/, '')
+    }
+    const { protocol, port, origin } = window.location
+    // When served directly by AgentGear's embedded WebUI (or behind a reverse proxy),
+    // use same-origin automatically; fall back to localhost:9001 during Vite/Tauri dev (port 1420).
+    if ((protocol === 'http:' || protocol === 'https:') && port !== '1420' && port !== '5173') {
+      return origin
+    }
+  }
+  return 'http://localhost:9001'
+}
+
 export const useConnectionStore = create<ConnectionState>((set, get) => ({
   connections: [],
   selectedId: null,
   isConnected: false,
-  apiUrl: 'http://localhost:9001',
+  apiUrl: detectDefaultApiUrl(),
   ws: null,
 
-  setApiUrl: (url) => set({ apiUrl: url }),
+  setApiUrl: (url) => {
+    const normalized = url.trim().replace(/\/+$/, '') || 'http://localhost:9001'
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(API_URL_STORAGE_KEY, normalized)
+    }
+    const currentWs = get().ws
+    if (currentWs) {
+      currentWs.close()
+    }
+    set({ apiUrl: normalized, isConnected: false, ws: null })
+  },
 
   connect: async () => {
-    const { apiUrl, fetchConnections } = get()
+    const { apiUrl, fetchConnections, ws: existingWs } = get()
+    if (existingWs) {
+      existingWs.close()
+    }
 
     try {
       await fetchConnections()
+      if (useAuthStore.getState().authEnabled && !useAuthStore.getState().authenticated) {
+        set({ isConnected: false, ws: null })
+        return
+      }
 
-      const wsUrl = apiUrl.replace('http', 'ws') + '/api/ws'
+      const token = useAuthStore.getState().token
+      const wsBase = apiUrl.replace(/^http/, 'ws') + '/api/ws'
+      const wsUrl = token ? `${wsBase}?token=${encodeURIComponent(token)}` : wsBase
       const ws = new WebSocket(wsUrl)
 
       ws.onopen = () => {
@@ -143,7 +186,7 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
     const url = `${apiUrl}/api/connections?limit=100`
     const startTime = Date.now()
     try {
-      const res = await fetch(url)
+      const res = await apiFetch(url)
       const data = await res.json()
       const duration = Date.now() - startTime
       useLogStore.getState().addLog({
@@ -173,7 +216,7 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
     const url = `${apiUrl}/api/connections`
     const startTime = Date.now()
     try {
-      const res = await fetch(url, { method: 'DELETE' })
+      const res = await apiFetch(url, { method: 'DELETE' })
       const duration = Date.now() - startTime
       useLogStore.getState().addLog({
         method: 'DELETE',

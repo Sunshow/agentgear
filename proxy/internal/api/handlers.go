@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/sunshow/agentgear/proxy/internal/config"
 	"github.com/sunshow/agentgear/proxy/internal/memory"
+	"github.com/sunshow/agentgear/proxy/internal/routing"
 	"github.com/sunshow/agentgear/proxy/internal/tagging"
 	"github.com/sunshow/agentgear/proxy/internal/transformer"
 )
@@ -216,8 +217,11 @@ func (s *Server) createGateway(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "path is required"})
 		return
 	}
-	if gw.Upstream == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "upstream is required"})
+	if !strings.HasPrefix(gw.Path, "/") {
+		gw.Path = "/" + gw.Path
+	}
+	if gw.DefaultAction != "block" && strings.TrimSpace(gw.Upstream) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "upstream is required unless default_action is 'block'"})
 		return
 	}
 	if gw.Timeout <= 0 {
@@ -227,6 +231,9 @@ func (s *Server) createGateway(c *gin.Context) {
 	if err := s.configWriter.AddGateway(gw); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
+	}
+	if s.onGatewaysChanged != nil {
+		_ = s.onGatewaysChanged()
 	}
 
 	c.JSON(http.StatusOK, gin.H{"status": "created"})
@@ -244,6 +251,13 @@ func (s *Server) updateGateway(c *gin.Context) {
 	if gw.Name == "" {
 		gw.Name = name
 	}
+	if gw.Path != "" && !strings.HasPrefix(gw.Path, "/") {
+		gw.Path = "/" + gw.Path
+	}
+	if gw.DefaultAction != "block" && strings.TrimSpace(gw.Upstream) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "upstream is required unless default_action is 'block'"})
+		return
+	}
 	if gw.Timeout <= 0 {
 		gw.Timeout = 300
 	}
@@ -251,6 +265,9 @@ func (s *Server) updateGateway(c *gin.Context) {
 	if err := s.configWriter.UpdateGateway(name, gw); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
+	}
+	if s.onGatewaysChanged != nil {
+		_ = s.onGatewaysChanged()
 	}
 
 	c.JSON(http.StatusOK, gin.H{"status": "updated"})
@@ -262,6 +279,9 @@ func (s *Server) deleteGateway(c *gin.Context) {
 	if err := s.configWriter.DeleteGateway(name); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
+	}
+	if s.onGatewaysChanged != nil {
+		_ = s.onGatewaysChanged()
 	}
 
 	c.JSON(http.StatusOK, gin.H{"status": "deleted"})
@@ -579,4 +599,177 @@ func (s *Server) setSessionLogStatus(c *gin.Context) {
 
 	s.sessionLogEnabled.Store(req.Enabled)
 	c.JSON(http.StatusOK, gin.H{"enabled": req.Enabled})
+}
+
+// Routing Rules handlers
+
+func (s *Server) listRoutingRules(c *gin.Context) {
+	rules := s.routing.GetRules()
+	c.JSON(http.StatusOK, gin.H{"rules": rules})
+}
+
+func (s *Server) createRoutingRule(c *gin.Context) {
+	var rule routing.Rule
+	if err := c.ShouldBindJSON(&rule); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	normalized, err := routing.NormalizeAndValidateRule(rule)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if err := s.routing.AddRule(normalized); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if err := s.configWriter.AddRoutingRule(normalized); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"status": "created"})
+}
+
+func (s *Server) updateRoutingRule(c *gin.Context) {
+	name := c.Param("name")
+
+	var rule routing.Rule
+	if err := c.ShouldBindJSON(&rule); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if strings.TrimSpace(rule.Name) == "" {
+		rule.Name = name
+	}
+
+	normalized, err := routing.NormalizeAndValidateRule(rule)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if err := s.routing.UpdateRule(name, normalized); err != nil {
+		if err == routing.ErrRuleNotFound {
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		} else {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		}
+		return
+	}
+
+	if err := s.configWriter.UpdateRoutingRule(name, normalized); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"status": "updated"})
+}
+
+func (s *Server) deleteRoutingRule(c *gin.Context) {
+	name := c.Param("name")
+
+	if err := s.routing.DeleteRule(name); err != nil {
+		if err == routing.ErrRuleNotFound {
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		} else {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		}
+		return
+	}
+
+	if err := s.configWriter.DeleteRoutingRule(name); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"status": "deleted"})
+}
+
+func (s *Server) testRouting(c *gin.Context) {
+	var req struct {
+		Gateway string            `json:"gateway"`
+		Method  string            `json:"method"`
+		Path    string            `json:"path"`
+		Headers map[string]string `json:"headers"`
+		Body    string            `json:"body"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if req.Method == "" {
+		req.Method = http.MethodPost
+	}
+	if req.Path == "" {
+		req.Path = "/v1/messages"
+	}
+
+	headers := make(http.Header)
+	for k, v := range req.Headers {
+		headers.Set(k, v)
+	}
+
+	var matchedTagRules []string
+	var tags []string
+	if s.tagging != nil {
+		tagRes := s.tagging.TestMatch(&tagging.RequestContext{
+			Method:  req.Method,
+			Path:    req.Path,
+			Headers: headers,
+			Body:    []byte(req.Body),
+		})
+		if mr, ok := tagRes["matched_rules"].([]string); ok {
+			matchedTagRules = mr
+		}
+		if ts, ok := tagRes["tags"].([]string); ok {
+			tags = append(tags, ts...)
+		}
+	}
+
+	var defaultUpstream, defaultAction, defaultBlockMessage string
+	var defaultBlockStatus int
+	var defaultHasAPIKey bool
+
+	if req.Gateway != "" && s.configWriter != nil {
+		if gwTag := config.GetGatewayTag(req.Gateway); gwTag != "" {
+			tags = append(tags, gwTag)
+		}
+		for _, gw := range s.configWriter.GetGateways() {
+			if strings.EqualFold(gw.Name, req.Gateway) {
+				defaultUpstream = gw.Upstream
+				defaultAction = gw.DefaultAction
+				defaultHasAPIKey = strings.TrimSpace(gw.APIKey) != ""
+				defaultBlockStatus = gw.DefaultBlockStatus
+				defaultBlockMessage = gw.DefaultBlockMessage
+				if gw.Type != "" {
+					if upTag := config.GetUpstreamTag(gw.Type); upTag != "" {
+						tags = append(tags, upTag)
+					}
+				}
+				break
+			}
+		}
+	}
+
+	routePreview := s.routing.TestPreview(
+		req.Gateway,
+		tags,
+		defaultUpstream,
+		defaultAction,
+		defaultHasAPIKey,
+		defaultBlockStatus,
+		defaultBlockMessage,
+	)
+
+	c.JSON(http.StatusOK, gin.H{
+		"matched_tag_rules": matchedTagRules,
+		"tags":              tags,
+		"routing":           routePreview,
+	})
 }
