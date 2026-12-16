@@ -46,10 +46,14 @@ func TestPassthroughRouting_UARoutingFailoverBlockAndOpenAISSE(t *testing.T) {
 	defer pool1Backup.Close()
 
 	var claudeReceivedBody string
+	var claudeReceivedAcceptEncoding string
+	var claudeReceivedXFF string
 	claudePool := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("X-Api-Key"); got != "sk-claude-pool" {
 			t.Errorf("expected X-Api-Key sk-claude-pool, got %q", got)
 		}
+		claudeReceivedAcceptEncoding = r.Header.Get("Accept-Encoding")
+		claudeReceivedXFF = r.Header.Get("X-Forwarded-For")
 		b, _ := io.ReadAll(r.Body)
 		claudeReceivedBody = string(b)
 		w.Header().Set("Content-Type", "application/json")
@@ -125,6 +129,10 @@ func TestPassthroughRouting_UARoutingFailoverBlockAndOpenAISSE(t *testing.T) {
 	req2 := httptest.NewRequest(http.MethodPost, "/router/v1/messages", strings.NewReader(rawClaudeBody))
 	req2.Header.Set("User-Agent", "claude-cli/1.0.50")
 	req2.Header.Set("X-Api-Key", "sk-sub2api-placeholder")
+	req2.Header.Set("Accept-Encoding", "gzip")
+	req2.Header.Set("X-Forwarded-For", "119.8.189.120")
+	req2.Header.Set("X-Real-Ip", "119.8.189.120")
+	req2.Header.Set("X-Forwarded-Proto", "https")
 	rec2 := httptest.NewRecorder()
 	router.ServeHTTP(rec2, req2)
 
@@ -133,6 +141,12 @@ func TestPassthroughRouting_UARoutingFailoverBlockAndOpenAISSE(t *testing.T) {
 	}
 	if claudeReceivedBody != rawClaudeBody {
 		t.Fatalf("expected passthrough not to mutate body:\ngot:  %s\nwant: %s", claudeReceivedBody, rawClaudeBody)
+	}
+	if claudeReceivedAcceptEncoding != "gzip" {
+		t.Fatalf("expected Accept-Encoding gzip preserved untouched, got %q", claudeReceivedAcceptEncoding)
+	}
+	if claudeReceivedXFF != "" {
+		t.Fatalf("expected X-Forwarded-For stripped before upstream, got %q", claudeReceivedXFF)
 	}
 
 	// Case 3: Unmatched UA -> default_action="block" returns 403

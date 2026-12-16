@@ -255,8 +255,9 @@ func (h *Handler) ProxyRequest(c *gin.Context) {
 	routePlan, tags := h.resolveRoutePlan(tags)
 	h.businessLogger.Info("final tags before store", zap.Strings("tags", tags))
 
-	// Only store to memory when GUI is connected (has WebSocket clients)
-	shouldStore := h.wsHub != nil && h.wsHub.HasClients()
+	// Always record into the bounded ring buffer when memoryStore is configured,
+	// so recent connections and discovered UA/tag statistics are available even when WebUI was closed.
+	shouldStore := h.memoryStore != nil
 
 	// Create connection info for memory store
 	var connInfo *memory.ConnectionInfo
@@ -479,6 +480,10 @@ func (h *Handler) ProxyRequest(c *gin.Context) {
 	}
 
 	for key, values := range c.Request.Header {
+		canon := http.CanonicalHeaderKey(key)
+		if hopByHopHeaders[canon] || isReverseProxyTraceHeader(canon) || canon == "Host" || canon == "Content-Length" {
+			continue
+		}
 		for _, value := range values {
 			proxyReq.Header.Add(key, value)
 		}

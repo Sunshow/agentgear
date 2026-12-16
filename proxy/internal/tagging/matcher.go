@@ -114,6 +114,9 @@ func (e *Engine) Match(ctx *RequestContext) []string {
 		}
 	}
 
+	// Auto-derive fallback "$a_<client>" tag for unadapted User-Agents before tag-dependent rules run.
+	injectFallbackAgentTagIfNeeded(ctx, tagSet)
+
 	for _, rule := range e.rules {
 		if !rule.IsEnabled() {
 			continue
@@ -446,6 +449,10 @@ func (e *Engine) TestMatch(ctx *RequestContext) map[string]interface{} {
 		}
 	}
 
+	if autoTag := injectFallbackAgentTagIfNeeded(ctx, tagSet); autoTag != "" {
+		matchedRules = append(matchedRules, "$auto_ua:"+autoTag)
+	}
+
 	for _, rule := range e.rules {
 		if !rule.IsEnabled() {
 			continue
@@ -476,4 +483,20 @@ func (e *Engine) TestMatch(ctx *RequestContext) map[string]interface{} {
 		"matched_rules": matchedRules,
 		"tags":          tags,
 	}
+}
+
+func injectFallbackAgentTagIfNeeded(ctx *RequestContext, tagSet map[string]bool) string {
+	if ctx == nil || ctx.Headers == nil {
+		return ""
+	}
+	for existing := range tagSet {
+		if strings.HasPrefix(existing, "$a_") {
+			return ""
+		}
+	}
+	autoTag := ExtractFallbackAgentTag(ctx.Headers.Get("User-Agent"))
+	if autoTag != "" {
+		tagSet[autoTag] = true
+	}
+	return autoTag
 }

@@ -7,7 +7,7 @@ import { useConnectionStore } from '../../store/connection-store'
 import { useThemeStore } from '../../store/theme-store'
 
 export function LoginView() {
-  const { loginWithPassword, loginWithToken, error } = useAuthStore()
+  const { loginWithPassword, loginWithToken, hasPassword, hasToken, error } = useAuthStore()
   const { apiUrl, setApiUrl, connect } = useConnectionStore()
   const { theme, setTheme } = useThemeStore()
 
@@ -18,6 +18,9 @@ export function LoginView() {
   const [showServerInput, setShowServerInput] = useState(false)
   const [serverInput, setServerInput] = useState(apiUrl)
   const [submitting, setSubmitting] = useState(false)
+
+  const tokenOnly = !hasPassword && hasToken
+  const passwordOnly = hasPassword && !hasToken
 
   const cycleTheme = () => {
     const next = theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system'
@@ -55,6 +58,82 @@ export function LoginView() {
       connect()
     }
   }
+
+  const passwordForm = (
+    <form onSubmit={handlePasswordLogin} className="space-y-4">
+      <Input
+        label="Username"
+        value={username}
+        onChange={(e) => setUsername(e.target.value)}
+        placeholder="admin"
+        autoComplete="username"
+        required
+      />
+
+      <div className="space-y-1.5">
+        <label className="text-sm font-medium">Password</label>
+        <div className="relative flex items-center">
+          <input
+            type={showSecret ? 'text' : 'password'}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Enter password..."
+            autoComplete="current-password"
+            required
+            className="flex h-9 w-full rounded-md border border-input bg-[var(--background)] px-3 py-1 pr-9 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          />
+          <button
+            type="button"
+            onClick={() => setShowSecret((v) => !v)}
+            className="absolute right-2 rounded p-1 text-muted-foreground hover:text-foreground"
+          >
+            {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          </button>
+        </div>
+      </div>
+
+      {error && <p className="text-xs text-red-500">{error}</p>}
+
+      <Button type="submit" className="w-full" disabled={submitting}>
+        {submitting ? 'Signing in...' : 'Sign In'}
+      </Button>
+    </form>
+  )
+
+  const tokenForm = (
+    <form onSubmit={handleTokenLogin} className="space-y-4">
+      <div className="space-y-1.5">
+        <label className="flex items-center gap-1.5 text-sm font-medium">
+          <KeyRound className="h-3.5 w-3.5" />
+          Admin Key / Access Token
+        </label>
+        <div className="relative flex items-center">
+          <input
+            type={showSecret ? 'text' : 'password'}
+            value={accessToken}
+            onChange={(e) => setAccessToken(e.target.value)}
+            placeholder="Enter admin-key..."
+            autoComplete="current-password"
+            required
+            className="flex h-9 w-full rounded-md border border-input bg-[var(--background)] px-3 py-1 pr-9 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          />
+          <button
+            type="button"
+            onClick={() => setShowSecret((v) => !v)}
+            className="absolute right-2 rounded p-1 text-muted-foreground hover:text-foreground"
+          >
+            {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          </button>
+        </div>
+      </div>
+
+      {error && <p className="text-xs text-red-500">{error}</p>}
+
+      <Button type="submit" className="w-full" disabled={submitting}>
+        {submitting ? 'Verifying...' : 'Sign In with Admin Key'}
+      </Button>
+    </form>
+  )
 
   return (
     <div className="relative flex min-h-screen w-full items-center justify-center bg-background p-4">
@@ -100,87 +179,21 @@ export function LoginView() {
           </div>
         )}
 
-        <Tabs defaultValue="password" className="w-full">
-          <TabsList className="mb-4 grid w-full grid-cols-2">
-            <TabsTrigger value="password">Password</TabsTrigger>
-            <TabsTrigger value="token">API Token</TabsTrigger>
-          </TabsList>
+        {tokenOnly ? (
+          tokenForm
+        ) : passwordOnly ? (
+          passwordForm
+        ) : (
+          <Tabs defaultValue="password" className="w-full">
+            <TabsList className="mb-4 grid w-full grid-cols-2">
+              <TabsTrigger value="password">Password</TabsTrigger>
+              <TabsTrigger value="token">API Token</TabsTrigger>
+            </TabsList>
 
-          <TabsContent value="password">
-            <form onSubmit={handlePasswordLogin} className="space-y-4">
-              <Input
-                label="Username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="admin"
-                autoComplete="username"
-                required
-              />
-
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium">Password</label>
-                <div className="relative flex items-center">
-                  <input
-                    type={showSecret ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter password..."
-                    autoComplete="current-password"
-                    required
-                    className="flex h-9 w-full rounded-md border border-input bg-[var(--background)] px-3 py-1 pr-9 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowSecret((v) => !v)}
-                    className="absolute right-2 rounded p-1 text-muted-foreground hover:text-foreground"
-                  >
-                    {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-
-              {error && <p className="text-xs text-red-500">{error}</p>}
-
-              <Button type="submit" className="w-full" disabled={submitting}>
-                {submitting ? 'Signing in...' : 'Sign In'}
-              </Button>
-            </form>
-          </TabsContent>
-
-          <TabsContent value="token">
-            <form onSubmit={handleTokenLogin} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="flex items-center gap-1.5 text-sm font-medium">
-                  <KeyRound className="h-3.5 w-3.5" />
-                  Static Access Token
-                </label>
-                <div className="relative flex items-center">
-                  <input
-                    type={showSecret ? 'text' : 'password'}
-                    value={accessToken}
-                    onChange={(e) => setAccessToken(e.target.value)}
-                    placeholder="Enter server.auth.token..."
-                    required
-                    className="flex h-9 w-full rounded-md border border-input bg-[var(--background)] px-3 py-1 pr-9 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowSecret((v) => !v)}
-                    className="absolute right-2 rounded p-1 text-muted-foreground hover:text-foreground"
-                  >
-                    {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-
-              {error && <p className="text-xs text-red-500">{error}</p>}
-
-              <Button type="submit" className="w-full" disabled={submitting}>
-                {submitting ? 'Verifying...' : 'Sign In with Token'}
-              </Button>
-            </form>
-          </TabsContent>
-        </Tabs>
+            <TabsContent value="password">{passwordForm}</TabsContent>
+            <TabsContent value="token">{tokenForm}</TabsContent>
+          </Tabs>
+        )}
       </div>
     </div>
   )

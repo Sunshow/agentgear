@@ -20,12 +20,12 @@ interface RouteTestDialogProps {
 }
 
 const UA_PRESETS = [
-  { label: 'Claude Code CLI', ua: 'claude-cli/1.0.50 (darwin; arm64)' },
+  { label: 'Claude Code CLI', ua: 'claude-cli/2.1.348 (external, cli)' },
   { label: 'Codex CLI', ua: 'codex_cli_rs/0.177.3 (Ubuntu 22.4.0; x86_64) xterm-256color' },
+  { label: 'WorkBuddy', ua: 'WorkBuddy/5.9.3 WorkBuddy/5.9.3 CLI/2.165.0' },
+  { label: 'google-genai-sdk', ua: 'google-genai-sdk/1.82.0 gl-go/go1.28-20261211-RC00' },
   { label: 'OpenCode', ua: 'opencode/1.2.6' },
   { label: 'Factory Droid', ua: 'factory-cli/1.0.0' },
-  { label: 'Python / OpenAI SDK', ua: 'OpenAI/Python 1.60.0' },
-  { label: 'cURL', ua: 'curl/8.6.0' },
 ]
 
 export function RouteTestDialog({ open, onClose }: RouteTestDialogProps) {

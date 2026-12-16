@@ -88,6 +88,9 @@ func (h *WSHub) Run() {
 }
 
 func (h *WSHub) Broadcast(conn *memory.ConnectionInfo) {
+	if !h.HasClients() {
+		return
+	}
 	select {
 	case h.broadcast <- conn:
 	default:

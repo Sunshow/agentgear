@@ -21,6 +21,8 @@ interface AuthState {
   checking: boolean
   authEnabled: boolean
   authenticated: boolean
+  hasPassword: boolean
+  hasToken: boolean
   username: string
   token: string | null
   error: string | null
@@ -37,6 +39,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   checking: true,
   authEnabled: false,
   authenticated: false,
+  hasPassword: true,
+  hasToken: true,
   username: 'admin',
   token: loadStoredToken(),
   error: null,
@@ -68,6 +72,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         checking: false,
         authEnabled,
         authenticated,
+        hasPassword: data.has_password !== false,
+        hasToken: Boolean(data.has_token),
         username: data.username || 'admin',
         token: authEnabled && !authenticated ? null : token,
       })

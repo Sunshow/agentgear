@@ -389,15 +389,20 @@ func (s *Server) getAuthStatus(c *gin.Context) {
 			"auth_enabled":  false,
 			"authenticated": true,
 			"username":      "admin",
+			"has_password":  false,
+			"has_token":     false,
 		})
 		return
 	}
+	summary := s.auth.GetPublicSummary()
 	tok := ExtractRequestToken(c, false)
 	username, ok := s.auth.ValidateToken(tok)
 	c.JSON(http.StatusOK, gin.H{
 		"auth_enabled":  true,
 		"authenticated": ok,
 		"username":      username,
+		"has_password":  summary["has_password"],
+		"has_token":     summary["has_token"],
 	})
 }
 

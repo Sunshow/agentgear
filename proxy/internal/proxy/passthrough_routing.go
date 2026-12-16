@@ -25,6 +25,19 @@ var hopByHopHeaders = map[string]bool{
 	"Upgrade":             true,
 }
 
+func isReverseProxyTraceHeader(canonKey string) bool {
+	if strings.HasPrefix(canonKey, "X-Forwarded-") || strings.HasPrefix(canonKey, "Cf-") {
+		return true
+	}
+	switch canonKey {
+	case "X-Real-Ip", "Forwarded", "Via", "True-Client-Ip", "X-Client-Ip",
+		"Cdn-Loop", "X-Original-Forwarded-For", "X-Scheme", "X-Request-Start":
+		return true
+	default:
+		return false
+	}
+}
+
 const maxCapturePreviewBytes = 512 * 1024
 
 type resolvedRoutePlan struct {
@@ -195,7 +208,7 @@ func (h *Handler) buildTargetUpstreamRequest(
 
 	for key, values := range c.Request.Header {
 		canon := http.CanonicalHeaderKey(key)
-		if hopByHopHeaders[canon] || canon == "Host" || canon == "Content-Length" {
+		if hopByHopHeaders[canon] || isReverseProxyTraceHeader(canon) || canon == "Host" || canon == "Content-Length" {
 			continue
 		}
 		for _, value := range values {
@@ -349,8 +362,9 @@ func (h *Handler) handlePassthroughForward(
 		Timeout:   0,
 	}
 
-	decodeForStore := shouldStore || (h.logEnabled != nil && h.logEnabled.Load())
-	resp, chosenTarget, targetURL, err := h.doWithFailover(c, client, body, plan, tags, reqCtx, decodeForStore)
+	capturePreview := shouldStore || (h.logEnabled != nil && h.logEnabled.Load())
+	// Never overwrite Accept-Encoding in passthrough mode so upstream anti-relay/WAF checks see the exact client headers.
+	resp, chosenTarget, targetURL, err := h.doWithFailover(c, client, body, plan, tags, reqCtx, false)
 	if err != nil {
 		h.businessLogger.Error("passthrough upstream request failed",
 			zap.String("gateway", h.gatewayName),
@@ -371,7 +385,7 @@ func (h *Handler) handlePassthroughForward(
 				ci.TargetName = chosenTarget.Name
 				ci.TargetUpstream = targetURL
 			})
-			if h.wsHub != nil {
+			if h.wsHub != nil && h.wsHub.HasClients() {
 				h.wsHub.Broadcast(reqCtx.connInfo)
 			}
 		}
@@ -389,24 +403,9 @@ func (h *Handler) handlePassthroughForward(
 	}
 	defer resp.Body.Close()
 
-	var reader io.Reader = resp.Body
-	var closeDecoders func() = func() {}
-	decoded := false
-	if decodeForStore && resp.Header.Get("Content-Encoding") != "" {
-		if decReader, closer, decErr := decodedResponseBodyReader(resp); decErr == nil {
-			reader = decReader
-			closeDecoders = closer
-			decoded = true
-		}
-	}
-	defer closeDecoders()
-
 	for key, values := range resp.Header {
 		canon := http.CanonicalHeaderKey(key)
 		if hopByHopHeaders[canon] {
-			continue
-		}
-		if decoded && (canon == "Content-Encoding" || canon == "Content-Length") {
 			continue
 		}
 		for _, value := range values {
@@ -420,20 +419,20 @@ func (h *Handler) handlePassthroughForward(
 	flusher, canFlush := c.Writer.(http.Flusher)
 	isEventStream := strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream")
 
-	var previewBuf bytes.Buffer
+	var rawPreviewBuf bytes.Buffer
 	buf := make([]byte, 32*1024)
 	var streamErr error
 
 	for {
-		n, readErr := reader.Read(buf)
+		n, readErr := resp.Body.Read(buf)
 		if n > 0 {
 			chunk := buf[:n]
-			if decodeForStore && previewBuf.Len() < maxCapturePreviewBytes {
-				rem := maxCapturePreviewBytes - previewBuf.Len()
+			if capturePreview && rawPreviewBuf.Len() < maxCapturePreviewBytes {
+				rem := maxCapturePreviewBytes - rawPreviewBuf.Len()
 				if rem > len(chunk) {
 					rem = len(chunk)
 				}
-				previewBuf.Write(chunk[:rem])
+				rawPreviewBuf.Write(chunk[:rem])
 			}
 			if _, writeErr := c.Writer.Write(chunk); writeErr != nil {
 				streamErr = writeErr
@@ -454,14 +453,19 @@ func (h *Handler) handlePassthroughForward(
 		flusher.Flush()
 	}
 
+	var readablePreview []byte
+	if capturePreview && rawPreviewBuf.Len() > 0 {
+		readablePreview = decodePreviewBytesForStore(rawPreviewBuf.Bytes(), resp.Header)
+	}
+
 	durationMs := time.Since(startTime).Milliseconds()
 	reqCtx.meta.DurationMs = durationMs
 	reqCtx.meta.Response = &ResponseMeta{
 		Status:  resp.StatusCode,
 		Headers: sanitizeHeaders(resp.Header),
 	}
-	if decodeForStore {
-		reqCtx.respBody = previewBuf.Bytes()
+	if capturePreview {
+		reqCtx.respBody = readablePreview
 	}
 	if streamErr != nil {
 		reqCtx.meta.Error = streamErr.Error()
@@ -488,13 +492,13 @@ func (h *Handler) handlePassthroughForward(
 			ci.EndTime = time.Now()
 			ci.ResponseStatus = resp.StatusCode
 			ci.ResponseHeaders = flattenHeaders(resp.Header)
-			ci.ResponseBody = previewBuf.Bytes()
+			ci.ResponseBody = readablePreview
 			ci.MatchedRoute = plan.matchedRoute
 			ci.RouteAction = plan.routeAction
 			ci.TargetName = chosenTarget.Name
 			ci.TargetUpstream = targetURL
 		})
-		if h.wsHub != nil {
+		if h.wsHub != nil && h.wsHub.HasClients() {
 			h.wsHub.Broadcast(reqCtx.connInfo)
 		}
 	}
@@ -502,4 +506,20 @@ func (h *Handler) handlePassthroughForward(
 	if h.logEnabled != nil && h.logEnabled.Load() {
 		h.saveLog(reqCtx)
 	}
+}
+
+func decodePreviewBytesForStore(raw []byte, headers http.Header) []byte {
+	if len(raw) == 0 || headers.Get("Content-Encoding") == "" {
+		return raw
+	}
+	reader, closer, err := decodedBodyReader(bytes.NewReader(raw), headers)
+	if err != nil {
+		return raw
+	}
+	defer closer()
+	decoded, readErr := io.ReadAll(io.LimitReader(reader, maxCapturePreviewBytes))
+	if readErr != nil && len(decoded) == 0 {
+		return raw
+	}
+	return decoded
 }
