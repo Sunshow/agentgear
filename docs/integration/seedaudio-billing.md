@@ -8,7 +8,7 @@ AgentGear 新增 `seedaudio` 协议网关：对客户端暴露火山方舟原生
 ## 1. 链路
 
 ```text
-客户端 ── SeedAudio 请求 ──▶ AgentGear (/seedaudio/api/v3/contents/generations)
+客户端 ── SeedAudio 请求 ──▶ 独立媒体域名 Nginx ──▶ AgentGear (/volc/ark/api/v3/contents/generations)
                                   │  1. 用 Ark API Key 调用火山 /api/v3/contents/generations
                                   │  2. 成功后拿到响应 id 和 usage.duration_ms
                                   │  3. 持久化一条计费任务（bbolt）
@@ -18,7 +18,7 @@ AgentGear 新增 `seedaudio` 协议网关：对客户端暴露火山方舟原生
                                sub2api（Seedance handler）
                                   │  POST /api/v3/contents/generations/tasks
                                   ▼
-                               AgentGear stub（/seedaudio/stub/...）→ {"id":"sa_..."}
+                               AgentGear stub（/volc/ark/stub/...）→ {"id":"sa_..."}
                                   │
                                   │  5. AgentGear 调 sub2api：GET .../tasks/sa_...
                                   ▼
@@ -47,7 +47,7 @@ AgentGear 新增 `seedaudio` 协议网关：对客户端暴露火山方舟原生
 ```yaml
 gateways:
   - name: seedaudio
-    path: /seedaudio
+    path: /volc/ark
     upstream: https://ark.cn-beijing.volces.com/api/v3
     protocol: seedaudio
     timeout: 600                 # 覆盖 audio.request_timeout_seconds
@@ -122,8 +122,8 @@ AgentGear 根据 `content[]` 识别火山官方的五类计费任务，并映射
 
 1. **专用 Seedance 账号**：账号管理 → 添加账号
    - 平台 `OpenAI`，类型 `API Key`；
-   - Base URL 填 `http://<agentgear 地址>:9000/seedaudio/stub`
-     （填 `http://.../seedaudio/stub/api/v3` 也可以，sub2api 会自动补
+   - Base URL 填 `http://<agentgear 地址>:9000/volc/ark/stub`
+     （填 `http://.../volc/ark/stub/api/v3` 也可以，sub2api 会自动补
      `/contents/generations/tasks`）；
    - API Key 填与 AgentGear `billing.stub_api_key` **相同**的值
      （例如 `change-me-stub-key`）；
@@ -208,9 +208,9 @@ AgentGear 内部挂载：
   /volc/ark     -> protocol: seedaudio  上游 https://ark.cn-beijing.volces.com/api/v3
   /volc/voice   -> protocol: seedtts    上游 https://voice.cn-beijing.volces.com/api/v3
 
-客户端（经 sub2api 域名 + Nginx 分流）保持官方子路径：
-  https://<sub2api域名>/api/v3/contents/generations
-  https://<sub2api域名>/api/v3/text-to-speech/{voice_id}/streaming
+客户端（经独立媒体域名 + Nginx 独立 location，upstream 指向 AgentGear）：
+  https://<媒体域名>/api/v3/contents/generations
+  https://<媒体域名>/api/v3/text-to-speech/{voice_id}/streaming
 ```
 
 `gateways[].path` 本身支持多段路径，现有 `/seedaudio` 也可以继续用；新部署建议直接用
@@ -242,10 +242,10 @@ AgentGear 内部挂载：
   鉴权；
 - 该模式的重试任务重启后可用固定 key 继续结算。
 
-客户端示例（模式 A）：
+客户端示例（模式 A，独立媒体域名，Nginx 见 4.1）：
 
 ```bash
-curl http://127.0.0.1:9000/seedaudio/api/v3/contents/generations \
+curl https://<媒体域名>/api/v3/contents/generations \
   -H "Authorization: Bearer sk-你的sub2api用户key" \
   -H 'Content-Type: application/json' \
   -d '{
@@ -255,43 +255,103 @@ curl http://127.0.0.1:9000/seedaudio/api/v3/contents/generations \
   }'
 ```
 
-### 4.1 客户端地址：经 sub2api 域名还是直连 AgentGear
+### 4.1 客户端地址：独立媒体域名 → 独立 location → AgentGear
 
 sub2api 本身没有 `POST /api/v3/contents/generations` 这个同步音频生成路由，
-因此客户端不能把该请求直接发给 sub2api 进程。客户端用的 API Key 和扣费主体仍然是
-sub2api，只是 SeedAudio 这个路径需要到达 AgentGear，有两种接法：
+因此客户端不能把该请求发给 sub2api 进程。**不要把媒体协议路径挂到 sub2api
+同一个 `server_name` 下**，避免 `location =` 与 sub2api 的 `/api/v3/...` 路由互相
+影响；推荐为音视频模型单独配置一个域名（例如 `media.example.com`），Nginx 里用
+独立 `location` 把请求转给 AgentGear。客户端使用的仍是 sub2api 用户 API Key，
+扣费主体仍是 sub2api，只是客户端请求不再经过 sub2api 的 HTTP 入口。
 
-1. **直连 AgentGear**（客户端可改 Base URL）：Base URL 填
-   `http://<agentgear>:9000/seedaudio/api/v3`，请求 `POST /contents/generations`，
-   `Authorization` 仍填 sub2api 用户 API Key。
-2. **共用 sub2api 域名**（客户端只改 Base URL 到 sub2api 域名，或客户端地址完全不动）：
-   在 sub2api 最外层的 Nginx 上把 **精确路径** `/api/v3/contents/generations`
-   分流到 AgentGear，其它路径仍回源 sub2api：
+独立域名的 `server` 块只承载媒体模型协议，`upstream` 指向 AgentGear；没有匹配的
+路径直接拒绝，不代理任何 sub2api 接口：
 
-   ```nginx
-   # 放在 sub2api 现有 location / 之前
-   location = /api/v3/contents/generations {
-       proxy_pass http://agentgear:9000/seedaudio/api/v3/contents/generations;
-       proxy_http_version 1.1;
-       proxy_set_header Host $host;
-       proxy_set_header Authorization $http_authorization;
-       proxy_read_timeout 600s;
-       proxy_send_timeout 600s;
-       client_max_body_size 128m;
-   }
-   ```
+```nginx
+upstream agentgear_media {
+    server agentgear:9000;          # 同一 Docker 网络；跨机换内网地址
+    keepalive 32;
+}
 
-   客户端 Base URL 填 `https://<sub2api 域名>/api/v3`，然后调用
-   `POST /contents/generations`，Header 带 sub2api 用户 Key。
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name media.example.com;
+    # ssl_certificate / ssl_certificate_key 按实际证书配置
 
-   注意 `location =` 只匹配 `/api/v3/contents/generations`，不能写成前缀匹配，
-   否则会把 sub2api 的 `/api/v3/contents/generations/tasks`（Seedance 异步任务
-   及内部计费 stub 路径）一起抢走。外层 Nginx 的 `proxy_read_timeout` 与
-   `client_max_body_size` 要覆盖同步音频生成的长耗时和大请求体。
+    client_max_body_size 128m;
+
+    # SeedAudio 1.5（同步音频生成）
+    location = /api/v3/contents/generations {
+        proxy_pass http://agentgear_media/volc/ark/api/v3/contents/generations;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header Content-Type $content_type;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+    }
+
+    # 备选：如果客户端直接使用 AgentGear 挂载前缀，也可只配一条前缀 location
+    # location ^~ /volc/ark/ {
+    #     proxy_pass http://agentgear_media;
+    #     proxy_http_version 1.1;
+    #     proxy_set_header Connection "";
+    #     proxy_set_header Host $host;
+    #     proxy_set_header Authorization $http_authorization;
+    #     proxy_read_timeout 600s;
+    #     proxy_send_timeout 600s;
+    # }
+
+    # 后续 TTS 3.0（接入 seedtts 适配器后启用；转给 /volc/voice）
+    # location ^~ /api/v3/text-to-speech/ {
+    #     rewrite ^/api/v3/(.*)$ /volc/voice/api/v3/$1 break;
+    #     proxy_pass http://agentgear_media;
+    #     proxy_http_version 1.1;
+    #     proxy_set_header Connection "";
+    #     proxy_set_header Host $host;
+    #     proxy_set_header X-Api-Key $http_x_api_key;
+    #     proxy_set_header Authorization $http_authorization;
+    #     proxy_read_timeout 600s;
+    #     proxy_send_timeout 600s;
+    # }
+
+    # 视频模型（Seedance 等）：示例，在 AgentGear 有对应 video 网关时启用。
+    # 独立 location 匹配任务路径，不会与上面的同步生成路径冲突。
+    # location ^~ /api/v3/contents/generations/tasks {
+    #     rewrite ^/api/v3/(.*)$ /volc/video/api/v3/$1 break;
+    #     proxy_pass http://agentgear_media;
+    #     proxy_http_version 1.1;
+    #     proxy_set_header Connection "";
+    #     proxy_set_header Host $host;
+    #     proxy_set_header Authorization $http_authorization;
+    #     proxy_read_timeout 600s;
+    #     proxy_send_timeout 600s;
+    # }
+
+    # 独立域名不提供其它路由，防止误把其它请求转到 AgentGear 或 sub2api
+    location / {
+        return 404;
+    }
+}
+```
+
+客户端配置：
+
+- Base URL：`https://media.example.com/api/v3`（SeedAudio）
+- 请求：`POST /contents/generations`
+- Header：`Authorization: Bearer <sub2api 用户 API Key>`
+- 不需要也不应该把客户端请求指向 sub2api 的地址；sub2api 只做后台计费。
+- 如果使用 AgentGear 挂载前缀直连，Base URL 填
+  `http://<agentgear>:9000/volc/ark/api/v3`，同样请求 `POST /contents/generations`。
 
 客户端**不要**调用 sub2api 的 `/api/v3/contents/generations/tasks` 来生成音频：
-那是异步 Seedance 视频任务协议，不是 SeedAudio 同步接口；本方案里它只承接连结
-计费用的 stub 和真实 Seedance 流量。
+那是异步 Seedance 视频任务协议，不是 SeedAudio 同步接口；本方案里它只承接计费用的
+stub 和真实 Seedance 流量。AgentGear 的计费 stub 路径
+`/volc/ark/stub/...` 只给 sub2api 内部账号直接访问（`sub2api_url` 与 stub
+账号的 Base URL 都是内网地址），**不要**在媒体域名上暴露 stub 路径；上面示例用
+`rewrite` 只转发官方路径，`location /` 返回 404，已经避免暴露。
 
 ## 5. 失败、重试与幂等
 
