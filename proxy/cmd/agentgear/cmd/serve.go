@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/cobra"
 	"github.com/sunshow/agentgear/proxy/internal/api"
+	"github.com/sunshow/agentgear/proxy/internal/audio"
 	"github.com/sunshow/agentgear/proxy/internal/config"
 	"github.com/sunshow/agentgear/proxy/internal/logger"
 	"github.com/sunshow/agentgear/proxy/internal/memory"
@@ -116,11 +117,23 @@ func runServe(cmd *cobra.Command, args []string) {
 		routerMu      sync.Mutex
 		videoStore    *video.Store
 		videoAdapters []video.Adapter
+		audioStore    *audio.Store
+		audioAdapters []audio.Adapter
 		activeRouter  atomic.Pointer[gin.Engine]
 	)
 	defer func() {
 		routerMu.Lock()
 		defer routerMu.Unlock()
+		for _, adapter := range audioAdapters {
+			if err := adapter.Close(); err != nil {
+				businessLogger.Sugar().Errorf("audio adapter close error: %v", err)
+			}
+		}
+		if audioStore != nil {
+			if err := audioStore.Close(); err != nil {
+				businessLogger.Sugar().Errorf("audio store close error: %v", err)
+			}
+		}
 		for _, adapter := range videoAdapters {
 			if err := adapter.Close(); err != nil {
 				businessLogger.Sugar().Errorf("video adapter close error: %v", err)
@@ -145,7 +158,10 @@ func runServe(cmd *cobra.Command, args []string) {
 			c.JSON(200, gin.H{"status": "ok"})
 		})
 
-		var newVideoAdapters []video.Adapter
+		var (
+			newVideoAdapters []video.Adapter
+			newAudioAdapters []audio.Adapter
+		)
 		enabledGateways := 0
 		gateways := configWriter.GetGateways()
 
@@ -154,6 +170,65 @@ func runServe(cmd *cobra.Command, args []string) {
 				continue
 			}
 			enabledGateways++
+
+			if gw.Protocol == audio.Protocol {
+				if audioStore == nil {
+					opened, err := audio.OpenStore(cfg.Audio.StorePath, time.Duration(cfg.Audio.TaskTTLHours)*time.Hour)
+					if err != nil {
+						return 0, fmt.Errorf("failed to open audio task store: %w", err)
+					}
+					audioStore = opened
+				}
+				apiKey := cfg.Audio.APIKey
+				requestTimeout := time.Duration(cfg.Audio.RequestTimeoutSeconds) * time.Second
+				if gw.Timeout > 0 {
+					requestTimeout = time.Duration(gw.Timeout) * time.Second
+				}
+				var models map[string]string
+				var billing *audio.BillingConfig
+				if gw.Audio != nil {
+					if gw.Audio.APIKey != "" {
+						apiKey = gw.Audio.APIKey
+					}
+					models = gw.Audio.Models
+					if b := gw.Audio.Billing; b != nil && b.Enabled {
+						billing = &audio.BillingConfig{
+							Sub2APIURL:     b.Sub2APIURL,
+							APIKey:         b.APIKey,
+							StubAPIKey:     b.StubAPIKey,
+							RequestTimeout: time.Duration(b.RequestTimeoutSeconds) * time.Second,
+							RetryInterval:  time.Duration(b.RetryIntervalSeconds) * time.Second,
+							Models: audio.BillingModels{
+								Text:           b.Models.Text,
+								Reference:      b.Models.Reference,
+								VideoReference: b.Models.VideoReference,
+								Dubbing:        b.Models.Dubbing,
+								Separation:     b.Models.Separation,
+							},
+						}
+					}
+				}
+				audioAdapter, err := audio.NewAdapter(audio.Config{
+					Prefix:          gw.Path,
+					Upstream:        gw.Upstream,
+					APIKey:          apiKey,
+					Models:          models,
+					RequestTimeout:  requestTimeout,
+					MaxRequestBytes: int64(cfg.Audio.MaxRequestMB) << 20,
+					Store:           audioStore,
+					StorePath:       cfg.Audio.StorePath,
+					TaskTTL:         time.Duration(cfg.Audio.TaskTTLHours) * time.Hour,
+					Billing:         billing,
+				}, businessLogger.Logger)
+				if err != nil {
+					return 0, fmt.Errorf("failed to start audio gateway %s: %w", gw.Name, err)
+				}
+				audioAdapter.Register(r)
+				newAudioAdapters = append(newAudioAdapters, audioAdapter)
+				businessLogger.Sugar().Infof("Audio gateway '%s' registered: %s/* protocol=%s -> %s (billing=%v)",
+					gw.Name, gw.Path, gw.Protocol, gw.Upstream, billing != nil)
+				continue
+			}
 
 			if gw.Protocol != "" {
 				if videoStore == nil {
@@ -237,10 +312,15 @@ func runServe(cmd *cobra.Command, args []string) {
 		}
 
 		oldAdapters := videoAdapters
+		oldAudioAdapters := audioAdapters
 		videoAdapters = newVideoAdapters
+		audioAdapters = newAudioAdapters
 		activeRouter.Store(r)
 
 		for _, adapter := range oldAdapters {
+			_ = adapter.Close()
+		}
+		for _, adapter := range oldAudioAdapters {
 			_ = adapter.Close()
 		}
 

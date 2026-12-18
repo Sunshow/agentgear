@@ -87,6 +87,43 @@ gateways:
   #       doubao-seedance-2-0-mini-260615: "seedance-mini"
   #       doubao-seedance-2-5-260628: "seedance-2.5"
 
+  # SeedAudio protocol gateway (Ark /api/v3/contents/generations, sync).
+  # The gateway itself is a drop-in SeedAudio endpoint. With billing enabled
+  # AgentGear also serves a Seedance-compatible billing stub at
+  # <path>/stub/api/v3/contents/generations/tasks for sub2api to bill against.
+  # See docs/integration/seedaudio-billing.md for the full sub2api setup.
+  # - name: seedaudio
+  #   path: /seedaudio
+  #   upstream: https://ark.cn-beijing.volces.com/api/v3
+  #   protocol: seedaudio
+  #   timeout: 600
+  #   enabled: true
+  #   audio:
+  #     # Ark API key. Required when billing uses the caller's sub2api key.
+  #     api_key: "your-volcano-ark-api-key"
+  #     # Optional client model -> Ark model / endpoint ID mapping.
+  #     models:
+  #       doubao-seed-audio-1-5-261128: "doubao-seed-audio-1-5-261128"
+  #     billing:
+  #       enabled: true
+  #       sub2api_url: "http://127.0.0.1:8080"
+  #       # Optional fixed sub2api API key. Empty uses the inbound
+  #       # Authorization bearer as the caller's sub2api API key.
+  #       api_key: ""
+  #       # Must equal the api_key configured on the dedicated OpenAI
+  #       # API-key Seedance account in sub2api.
+  #       stub_api_key: "change-me-stub-key"
+  #       request_timeout_seconds: 10
+  #       retry_interval_seconds: 30
+  #       # sub2api model aliases that must exist in the group model
+  #       # whitelist and carry an output-token price (1 token = 1 ms).
+  #       models:
+  #         text: "seed-audio-text"
+  #         reference: "seed-audio-reference"
+  #         video_reference: "seed-audio-video-ref"
+  #         dubbing: "seed-audio-dubbing"
+  #         separation: "seed-audio-separation"
+
   # Alibaba Bailian protocol slot. The config shape is ready; the ali adapter
   # still needs its mapper before it can be enabled.
   # - name: orlucky-ali
@@ -154,6 +191,23 @@ video:
   # /api/v3/...; do not include the gateway path here. Empty returns the
   # upstream asset URL instead. A gateway's video.public_base_url overrides it.
   public_base_url: ""
+
+# -----------------------------------------------------------------------------
+# SeedAudio protocol adapters (shared settings)
+# -----------------------------------------------------------------------------
+# A gateway with protocol: seedaudio forwards Ark's synchronous audio
+# generation API and optionally settles usage into sub2api through its
+# Seedance billing path. See docs/integration/seedaudio-billing.md.
+audio:
+  store_path: "./data/audio_tasks.db"
+  task_ttl_hours: 72
+  request_timeout_seconds: 600
+  # Default Ark API key for seedaudio gateways. Empty forwards the inbound
+  # Authorization bearer token to Ark. A gateway's audio.api_key overrides it.
+  api_key: ""
+  # Maximum accepted request body size. Ark allows up to 128 MB for base64
+  # audio/video reference inputs.
+  max_request_mb: 128
 
 # -----------------------------------------------------------------------------
 # Logging Configuration# -----------------------------------------------------------------------------
@@ -614,5 +668,3 @@ transformers:
     #   enabled: true
     #   tags: ["$u_xxx"]                # Replace with the upstream tag that double-counts
     #   transformer: "$cache_dedup"
-
-

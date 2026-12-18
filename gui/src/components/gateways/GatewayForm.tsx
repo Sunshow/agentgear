@@ -9,13 +9,76 @@ import {
   ResizableDialogTitle,
 } from '../ui/resizable-dialog'
 import { Input, Checkbox, Button, Select } from '../ui/dialog'
-import { useGatewayStore, GatewayConfig } from '../../store/gateway-store'
+import {
+  useGatewayStore,
+  GatewayConfig,
+  AudioGatewayConfig,
+  AudioBillingConfig,
+} from '../../store/gateway-store'
 import { useConnectionStore } from '../../store/connection-store'
 
 interface GatewayFormProps {
   open: boolean
   onClose: () => void
   gateway?: GatewayConfig | null
+}
+
+const DEFAULT_AUDIO_BILLING_MODELS = {
+  text: 'seed-audio-text',
+  reference: 'seed-audio-reference',
+  video_reference: 'seed-audio-video-ref',
+  dubbing: 'seed-audio-dubbing',
+  separation: 'seed-audio-separation',
+}
+
+interface AudioModelRow {
+  from: string
+  to: string
+}
+
+interface SecretInputProps {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  placeholder?: string
+  hint?: string
+  required?: boolean
+}
+
+function SecretInput({ label, value, onChange, placeholder, hint, required }: SecretInputProps) {
+  const [visible, setVisible] = useState(false)
+  return (
+    <div className="space-y-1.5">
+      <label className="text-sm font-medium">{label}</label>
+      <div className="relative flex items-center">
+        <input
+          type={visible ? 'text' : 'password'}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          required={required}
+          autoComplete="off"
+          className="flex h-9 w-full rounded-md border border-input bg-[var(--background)] px-3 py-1 pr-9 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        />
+        <button
+          type="button"
+          onClick={() => setVisible((v) => !v)}
+          className="absolute right-2 rounded p-1 text-muted-foreground hover:text-foreground"
+          aria-label={visible ? 'Hide secret' : 'Show secret'}
+        >
+          {visible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+        </button>
+      </div>
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  )
+}
+
+function parseOptionalPositiveInt(value: string): number | undefined {
+  const trimmed = value.trim()
+  if (!trimmed) return undefined
+  const parsed = parseInt(trimmed, 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined
 }
 
 const DEFAULT_FORM: GatewayConfig = {
@@ -39,9 +102,17 @@ export function GatewayForm({ open, onClose, gateway }: GatewayFormProps) {
   const [loading, setLoading] = useState(false)
   const [showKey, setShowKey] = useState(false)
   const [form, setForm] = useState<GatewayConfig>(DEFAULT_FORM)
+  const [localError, setLocalError] = useState('')
+  const [audioModelRows, setAudioModelRows] = useState<AudioModelRow[]>([])
 
   useEffect(() => {
     setShowKey(false)
+    setLocalError('')
+    setAudioModelRows(
+      gateway?.audio?.models
+        ? Object.entries(gateway.audio.models).map(([from, to]) => ({ from, to }))
+        : []
+    )
     if (gateway) {
       setForm({
         ...DEFAULT_FORM,
@@ -57,16 +128,137 @@ export function GatewayForm({ open, onClose, gateway }: GatewayFormProps) {
     }
   }, [gateway, open])
 
+  const isSeedAudio = (form.protocol || '').trim().toLowerCase() === 'seedaudio'
+  const audio = form.audio || {}
+  const billing = audio.billing || {}
+
+  const updateAudio = (patch: Partial<AudioGatewayConfig>) => {
+    setForm((prev) => ({ ...prev, audio: { ...(prev.audio || {}), ...patch } }))
+  }
+
+  const updateBilling = (patch: Partial<AudioBillingConfig>) => {
+    setForm((prev) => {
+      const prevAudio = prev.audio || {}
+      const prevBilling = prevAudio.billing || {}
+      return {
+        ...prev,
+        audio: { ...prevAudio, billing: { ...prevBilling, ...patch } },
+      }
+    })
+  }
+
+  const toggleBilling = (checked: boolean) => {
+    setForm((prev) => {
+      const prevAudio = prev.audio || {}
+      const prevBilling = prevAudio.billing || {}
+      const hasAliases = Boolean(
+        prevBilling.models &&
+          Object.values(prevBilling.models).some((value) => (value || '').trim() !== '')
+      )
+      return {
+        ...prev,
+        audio: {
+          ...prevAudio,
+          billing: {
+            ...prevBilling,
+            enabled: checked,
+            models:
+              hasAliases || !checked
+                ? prevBilling.models
+                : { ...DEFAULT_AUDIO_BILLING_MODELS },
+          },
+        },
+      }
+    })
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
+    setLocalError('')
 
     const payload: GatewayConfig = {
       ...form,
       name: form.name.trim(),
       path: form.path.trim(),
       upstream: form.upstream.trim(),
+      protocol: form.protocol?.trim().toLowerCase() || undefined,
       api_key: form.api_key?.trim() || undefined,
+    }
+
+    if (isSeedAudio) {
+      const nextAudio: AudioGatewayConfig = { ...(form.audio || {}) }
+      const mapping: Record<string, string> = {}
+      for (const row of audioModelRows) {
+        const from = row.from.trim()
+        const to = row.to.trim()
+        if (!from && !to) continue
+        if (!from || !to) {
+          setLocalError('Each model mapping row needs both a client model and an Ark model / endpoint')
+          setLoading(false)
+          return
+        }
+        mapping[from] = to
+      }
+      if (Object.keys(mapping).length > 0) {
+        nextAudio.models = mapping
+      } else {
+        delete nextAudio.models
+      }
+      if (nextAudio.api_key?.trim()) {
+        nextAudio.api_key = nextAudio.api_key.trim()
+      } else {
+        delete nextAudio.api_key
+      }
+
+      if (nextAudio.billing) {
+        const current = nextAudio.billing
+        const nextBilling: AudioBillingConfig = { enabled: Boolean(current.enabled) }
+        const sub2apiUrl = current.sub2api_url?.trim()
+        if (sub2apiUrl) nextBilling.sub2api_url = sub2apiUrl
+        const fixedKey = current.api_key?.trim()
+        if (fixedKey) nextBilling.api_key = fixedKey
+        const stubKey = current.stub_api_key?.trim()
+        if (stubKey) nextBilling.stub_api_key = stubKey
+        if (current.request_timeout_seconds) {
+          nextBilling.request_timeout_seconds = current.request_timeout_seconds
+        }
+        if (current.retry_interval_seconds) {
+          nextBilling.retry_interval_seconds = current.retry_interval_seconds
+        }
+        const cleanModels = {
+          text: current.models?.text?.trim() || '',
+          reference: current.models?.reference?.trim() || '',
+          video_reference: current.models?.video_reference?.trim() || '',
+          dubbing: current.models?.dubbing?.trim() || '',
+          separation: current.models?.separation?.trim() || '',
+        }
+        if (Object.values(cleanModels).some((value) => value !== '')) {
+          nextBilling.models = cleanModels
+        }
+        if (nextBilling.enabled) {
+          if (!nextBilling.sub2api_url) {
+            setLocalError('SeedAudio billing requires the sub2api URL')
+            setLoading(false)
+            return
+          }
+          const missing = Object.entries(cleanModels)
+            .filter(([, value]) => !value)
+            .map(([key]) => key)
+          if (missing.length > 0) {
+            setLocalError(`SeedAudio billing requires all five model aliases (missing: ${missing.join(', ')})`)
+            setLoading(false)
+            return
+          }
+          if (!nextAudio.api_key && !nextBilling.api_key) {
+            setLocalError('Billing with caller credentials requires an Ark API key on this gateway')
+            setLoading(false)
+            return
+          }
+        }
+        nextAudio.billing = nextBilling
+      }
+      payload.audio = nextAudio
     }
 
     const success = gateway
@@ -220,7 +412,7 @@ export function GatewayForm({ open, onClose, gateway }: GatewayFormProps) {
                 label="Protocol Adapter"
                 value={form.protocol || ''}
                 onChange={(e) => setForm({ ...form, protocol: e.target.value })}
-                placeholder="doubao (optional)"
+                placeholder="doubao / seedaudio (optional)"
               />
               <Input
                 label="Timeout (s)"
@@ -232,13 +424,207 @@ export function GatewayForm({ open, onClose, gateway }: GatewayFormProps) {
               />
             </div>
 
+            {isSeedAudio && (
+              <div className="space-y-4 rounded-md border border-blue-500/30 bg-blue-500/5 p-3">
+                <div>
+                  <h3 className="text-sm font-semibold">SeedAudio Adapter</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Forwards Ark /api/v3/contents/generations from &lt;mount&gt;/api/v3/contents/generations.
+                    Billing stub is mounted at &lt;mount&gt;/stub/api/v3/contents/generations/tasks.
+                  </p>
+                </div>
+
+                <SecretInput
+                  label="Ark API Key (audio.api_key)"
+                  value={audio.api_key || ''}
+                  onChange={(value) => updateAudio({ api_key: value })}
+                  placeholder="Forward client Authorization if empty"
+                  hint="Required when billing uses the caller's sub2api API key."
+                />
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium">Model Mapping (optional)</span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setAudioModelRows((rows) => [...rows, { from: '', to: '' }])}
+                    >
+                      Add mapping
+                    </Button>
+                  </div>
+                  {audioModelRows.length === 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      Forward the request model unchanged when empty.
+                    </p>
+                  )}
+                  {audioModelRows.map((row, index) => (
+                    <div key={index} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
+                      <Input
+                        label="Client model"
+                        value={row.from}
+                        onChange={(e) =>
+                          setAudioModelRows((rows) =>
+                            rows.map((item, i) =>
+                              i === index ? { ...item, from: e.target.value } : item
+                            )
+                          )
+                        }
+                        placeholder="doubao-seed-audio-1-5-261128"
+                      />
+                      <Input
+                        label="Ark model / endpoint"
+                        value={row.to}
+                        onChange={(e) =>
+                          setAudioModelRows((rows) =>
+                            rows.map((item, i) =>
+                              i === index ? { ...item, to: e.target.value } : item
+                            )
+                          )
+                        }
+                        placeholder="ep-..."
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() =>
+                          setAudioModelRows((rows) => rows.filter((_, i) => i !== index))
+                        }
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="space-y-3 border-t border-blue-500/20 pt-3">
+                  <Checkbox
+                    label="Enable sub2api billing (Seedance stub)"
+                    checked={Boolean(billing.enabled)}
+                    onChange={toggleBilling}
+                  />
+                  {billing.enabled && (
+                    <div className="space-y-3">
+                      <Input
+                        label="sub2api URL"
+                        value={billing.sub2api_url || ''}
+                        onChange={(e) => updateBilling({ sub2api_url: e.target.value })}
+                        placeholder="http://127.0.0.1:8080"
+                        required
+                      />
+                      <SecretInput
+                        label="Fixed sub2api API Key (optional)"
+                        value={billing.api_key || ''}
+                        onChange={(value) => updateBilling({ api_key: value })}
+                        placeholder="Empty: bill the caller's sub2api API key"
+                        hint="When empty, each request uses its Authorization bearer as the sub2api API key and is preflighted against /v1/usage."
+                      />
+                      <SecretInput
+                        label="Stub API Key"
+                        value={billing.stub_api_key || ''}
+                        onChange={(value) => updateBilling({ stub_api_key: value })}
+                        placeholder="Must match the Seedance account api_key in sub2api"
+                        hint="Set the same value on the dedicated OpenAI API-key Seedance account in sub2api (base URL <this gateway URL>/stub)."
+                      />
+                      <div className="grid grid-cols-2 gap-3">
+                        <Input
+                          label="Text / no-video alias"
+                          value={billing.models?.text || ''}
+                          onChange={(e) =>
+                            updateBilling({ models: { ...billing.models, text: e.target.value } })
+                          }
+                          placeholder="seed-audio-text"
+                          required
+                        />
+                        <Input
+                          label="Reference (no video) alias"
+                          value={billing.models?.reference || ''}
+                          onChange={(e) =>
+                            updateBilling({
+                              models: { ...billing.models, reference: e.target.value },
+                            })
+                          }
+                          placeholder="seed-audio-reference"
+                          required
+                        />
+                        <Input
+                          label="Video reference alias"
+                          value={billing.models?.video_reference || ''}
+                          onChange={(e) =>
+                            updateBilling({
+                              models: { ...billing.models, video_reference: e.target.value },
+                            })
+                          }
+                          placeholder="seed-audio-video-ref"
+                          required
+                        />
+                        <Input
+                          label="Dubbing alias"
+                          value={billing.models?.dubbing || ''}
+                          onChange={(e) =>
+                            updateBilling({ models: { ...billing.models, dubbing: e.target.value } })
+                          }
+                          placeholder="seed-audio-dubbing"
+                          required
+                        />
+                        <Input
+                          label="Separation alias"
+                          value={billing.models?.separation || ''}
+                          onChange={(e) =>
+                            updateBilling({
+                              models: { ...billing.models, separation: e.target.value },
+                            })
+                          }
+                          placeholder="seed-audio-separation"
+                          required
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <Input
+                          label="Billing request timeout (s)"
+                          type="number"
+                          min={1}
+                          value={billing.request_timeout_seconds ?? ''}
+                          onChange={(e) =>
+                            updateBilling({
+                              request_timeout_seconds: parseOptionalPositiveInt(e.target.value),
+                            })
+                          }
+                          placeholder="10"
+                        />
+                        <Input
+                          label="Billing retry interval (s)"
+                          type="number"
+                          min={1}
+                          value={billing.retry_interval_seconds ?? ''}
+                          onChange={(e) =>
+                            updateBilling({
+                              retry_interval_seconds: parseOptionalPositiveInt(e.target.value),
+                            })
+                          }
+                          placeholder="30"
+                        />
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Configure each alias price in sub2api group per-model pricing: billing mode Token,
+                        input 0, output $/MTok = CNY/min ÷ FX × 16.6667. The stub returns
+                        completion_tokens = usage.duration_ms.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             <Checkbox
               label="Enabled"
               checked={form.enabled}
               onChange={(checked) => setForm({ ...form, enabled: checked })}
             />
 
-            {error && <p className="text-sm text-red-500">{error}</p>}
+            {(localError || error) && (
+              <p className="text-sm text-red-500">{localError || error}</p>
+            )}
           </form>
         </ResizableDialogBody>
         <ResizableDialogFooter>

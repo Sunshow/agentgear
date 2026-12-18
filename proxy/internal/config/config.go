@@ -20,6 +20,7 @@ type Config struct {
 	Routing       routing.Config             `mapstructure:"routing" yaml:"routing,omitempty"`
 	Transformers  transformer.Config         `mapstructure:"transformers" yaml:"transformers"`
 	Video         VideoConfig                `mapstructure:"video" yaml:"video"`
+	Audio         AudioConfig                `mapstructure:"audio" yaml:"audio"`
 }
 
 type ServerConfig struct {
@@ -66,6 +67,7 @@ type GatewayConfig struct {
 	// transparent proxy. Empty keeps the existing transparent behavior.
 	Protocol string              `mapstructure:"protocol" json:"protocol" yaml:"protocol"`
 	Video    *VideoGatewayConfig `mapstructure:"video" json:"video,omitempty" yaml:"video,omitempty"`
+	Audio    *AudioGatewayConfig `mapstructure:"audio" json:"audio,omitempty" yaml:"audio,omitempty"`
 	Timeout  int                 `mapstructure:"timeout" json:"timeout" yaml:"timeout"`
 	Enabled  bool                `mapstructure:"enabled" json:"enabled" yaml:"enabled"`
 }
@@ -91,6 +93,61 @@ type VideoConfig struct {
 	// PublicBaseURL is the default externally reachable base URL used to build
 	// the local content proxy URL. Empty returns the upstream asset URL.
 	PublicBaseURL string `mapstructure:"public_base_url" json:"public_base_url" yaml:"public_base_url"`
+}
+
+// AudioConfig holds the settings shared by every seedaudio gateway.
+type AudioConfig struct {
+	StorePath             string `mapstructure:"store_path" json:"store_path" yaml:"store_path"`
+	TaskTTLHours          int    `mapstructure:"task_ttl_hours" json:"task_ttl_hours" yaml:"task_ttl_hours"`
+	RequestTimeoutSeconds int    `mapstructure:"request_timeout_seconds" json:"request_timeout_seconds" yaml:"request_timeout_seconds"`
+	// APIKey is the default Ark API key for every seedaudio gateway. Empty
+	// forwards the inbound Authorization bearer token to Ark.
+	APIKey string `mapstructure:"api_key" json:"api_key,omitempty" yaml:"api_key,omitempty"`
+	// MaxRequestMB bounds the SeedAudio JSON body. Ark accepts up to 128 MB
+	// because reference media may be sent as base64 data URLs.
+	MaxRequestMB int `mapstructure:"max_request_mb" json:"max_request_mb" yaml:"max_request_mb"`
+}
+
+// AudioGatewayConfig holds the per-gateway overrides for a seedaudio adapter.
+type AudioGatewayConfig struct {
+	// APIKey overrides audio.api_key for this gateway.
+	APIKey string `mapstructure:"api_key" json:"api_key,omitempty" yaml:"api_key,omitempty"`
+	// Models maps a client-facing model name to the Ark model or endpoint ID.
+	// When empty the request model is forwarded unchanged.
+	Models map[string]string `mapstructure:"models" json:"models,omitempty" yaml:"models,omitempty"`
+	// Billing enables settlement through sub2api's Seedance task protocol and
+	// exposes the local billing stub below <path>/stub.
+	Billing *AudioBillingConfig `mapstructure:"billing" json:"billing,omitempty" yaml:"billing,omitempty"`
+}
+
+// AudioBillingConfig mirrors sub2api's pricing aliases for one seedaudio gateway.
+type AudioBillingConfig struct {
+	Enabled bool `mapstructure:"enabled" json:"enabled" yaml:"enabled"`
+	// Sub2APIURL is the base URL of the sub2api deployment, e.g.
+	// http://127.0.0.1:8080.
+	Sub2APIURL string `mapstructure:"sub2api_url" json:"sub2api_url" yaml:"sub2api_url"`
+	// APIKey is an optional fixed sub2api API key. When empty each request is
+	// billed with the caller's Authorization bearer token.
+	APIKey string `mapstructure:"api_key" json:"api_key,omitempty" yaml:"api_key,omitempty"`
+	// StubAPIKey is the API key configured on the dedicated Seedance account
+	// in sub2api. Empty accepts any non-empty bearer on the stub routes.
+	StubAPIKey string `mapstructure:"stub_api_key" json:"stub_api_key,omitempty" yaml:"stub_api_key,omitempty"`
+	// RequestTimeoutSeconds bounds one sub2api settlement HTTP call.
+	RequestTimeoutSeconds int `mapstructure:"request_timeout_seconds" json:"request_timeout_seconds,omitempty" yaml:"request_timeout_seconds,omitempty"`
+	// RetryIntervalSeconds is the background retry period for pending billing.
+	RetryIntervalSeconds int `mapstructure:"retry_interval_seconds" json:"retry_interval_seconds,omitempty" yaml:"retry_interval_seconds,omitempty"`
+	// Models maps each detected SeedAudio task tier to its sub2api billing
+	// model alias. All five aliases are required when billing is enabled.
+	Models AudioBillingModels `mapstructure:"models" json:"models" yaml:"models"`
+}
+
+// AudioBillingModels maps the five SeedAudio pricing tiers to sub2api models.
+type AudioBillingModels struct {
+	Text           string `mapstructure:"text" json:"text" yaml:"text"`
+	Reference      string `mapstructure:"reference" json:"reference" yaml:"reference"`
+	VideoReference string `mapstructure:"video_reference" json:"video_reference" yaml:"video_reference"`
+	Dubbing        string `mapstructure:"dubbing" json:"dubbing" yaml:"dubbing"`
+	Separation     string `mapstructure:"separation" json:"separation" yaml:"separation"`
 }
 
 type LoggingConfig struct {
@@ -150,6 +207,12 @@ func Load(configPath string) (*Config, error) {
 	viper.SetDefault("video.create_timeout_seconds", 300)
 	viper.SetDefault("video.query_timeout_seconds", 30)
 	viper.SetDefault("video.cache_ttl_ms", 1500)
+
+	// SeedAudio protocol adapters.
+	viper.SetDefault("audio.store_path", "./data/audio_tasks.db")
+	viper.SetDefault("audio.task_ttl_hours", 72)
+	viper.SetDefault("audio.request_timeout_seconds", 600)
+	viper.SetDefault("audio.max_request_mb", 128)
 
 	if err := viper.ReadInConfig(); err != nil {
 		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {

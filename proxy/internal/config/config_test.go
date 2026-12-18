@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -96,5 +97,76 @@ gateways:
 	}
 	if cfg.Gateways[2].Protocol != "" {
 		t.Fatalf("transparent gateway protocol = %q", cfg.Gateways[2].Protocol)
+	}
+}
+
+func TestLoadAudioDefaultsAndGateway(t *testing.T) {
+	path := writeConfig(t, `
+gateways:
+  - name: seedaudio
+    path: /seedaudio
+    upstream: https://ark.cn-beijing.volces.com/api/v3
+    protocol: seedaudio
+    enabled: true
+    audio:
+      api_key: ark-key
+      models:
+        doubao-seed-audio-1-5-261128: ep-audio
+      billing:
+        enabled: true
+        sub2api_url: http://127.0.0.1:8080
+        stub_api_key: stub-secret
+        retry_interval_seconds: 15
+        models:
+          text: seed-audio-text
+          reference: seed-audio-reference
+          video_reference: seed-audio-video-ref
+          dubbing: seed-audio-dubbing
+          separation: seed-audio-separation
+`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Audio.StorePath != "./data/audio_tasks.db" || cfg.Audio.TaskTTLHours != 72 ||
+		cfg.Audio.RequestTimeoutSeconds != 600 || cfg.Audio.MaxRequestMB != 128 {
+		t.Fatalf("unexpected audio defaults: %#v", cfg.Audio)
+	}
+	if len(cfg.Gateways) != 1 {
+		t.Fatalf("gateways = %#v", cfg.Gateways)
+	}
+	gateway := cfg.Gateways[0]
+	if gateway.Protocol != "seedaudio" || gateway.Audio == nil {
+		t.Fatalf("audio gateway = %#v", gateway)
+	}
+	if gateway.Audio.APIKey != "ark-key" || gateway.Audio.Models["doubao-seed-audio-1-5-261128"] != "ep-audio" {
+		t.Fatalf("audio settings = %#v", gateway.Audio)
+	}
+	billing := gateway.Audio.Billing
+	if billing == nil || !billing.Enabled || billing.Sub2APIURL != "http://127.0.0.1:8080" ||
+		billing.StubAPIKey != "stub-secret" || billing.RetryIntervalSeconds != 15 {
+		t.Fatalf("audio billing = %#v", billing)
+	}
+	if billing.Models.Text != "seed-audio-text" ||
+		billing.Models.Reference != "seed-audio-reference" ||
+		billing.Models.VideoReference != "seed-audio-video-ref" ||
+		billing.Models.Dubbing != "seed-audio-dubbing" ||
+		billing.Models.Separation != "seed-audio-separation" {
+		t.Fatalf("audio billing models = %#v", billing.Models)
+	}
+
+	// Gateway CRUD goes through JSON and YAML; make sure the audio block
+	// survives the JSON round trip used by the management API.
+	encoded, err := json.Marshal(gateway)
+	if err != nil {
+		t.Fatalf("marshal gateway: %v", err)
+	}
+	var decoded GatewayConfig
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("unmarshal gateway: %v", err)
+	}
+	if decoded.Audio == nil || decoded.Audio.Billing == nil ||
+		decoded.Audio.Billing.Models.VideoReference != "seed-audio-video-ref" {
+		t.Fatalf("audio config lost in JSON round trip: %s", encoded)
 	}
 }
