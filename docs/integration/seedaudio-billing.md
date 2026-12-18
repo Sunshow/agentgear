@@ -23,7 +23,7 @@ AgentGear 新增 `seedaudio` 协议网关：对客户端暴露火山方舟原生
                                   │  5. AgentGear 调 sub2api：GET .../tasks/sa_...
                                   ▼
                                sub2api → GET AgentGear stub
-                                  │  {"status":"succeeded","usage":{"completion_tokens":25080}}
+                                  │  {"status":"succeeded","usage":{"completion_tokens":26000}}
                                   ▼
                                sub2api 按计费别名的输出 token 单价记账/扣费
 客户端 ◀── 原样返回火山响应 ── AgentGear
@@ -31,7 +31,9 @@ AgentGear 新增 `seedaudio` 协议网关：对客户端暴露火山方舟原生
 
 关键点：
 
-- stub 返回的 `completion_tokens` **就是** `usage.duration_ms`（1 token = 1 ms）。
+- stub 返回的 `completion_tokens` 是**按秒向上取整后的毫秒数**：
+  `ceil(usage.duration_ms / 1000) × 1000`（1 token = 1 ms）。不足 1 秒按 1 秒计，
+  与渠道按秒计费的口径一致。例如 `duration_ms = 25080` → `completion_tokens = 26000`。
 - 计费发生在 Seedance 状态查询看到 `succeeded` 时，所以 AgentGear 每次结算都会
   先 `POST` 创建、再 `GET` 查询，两步缺一不可。
 - stub 任务 id 由 `sha256(gateway 路径 + "\x00" + 火山响应 id)` 派生且固定为
@@ -92,7 +94,7 @@ audio:
 |---|---|
 | `POST <path>/api/v3/contents/generations` | SeedAudio 生成（同步），兼容 `/v3/contents/generations`、`/contents/generations` |
 | `POST <path>/stub/api/v3/contents/generations/tasks` | sub2api Seedance 创建 stub（仅 `billing.enabled` 时开放） |
-| `GET <path>/stub/api/v3/contents/generations/tasks/{id}` | sub2api Seedance 状态 stub（返回 succeeded + duration_ms） |
+| `GET <path>/stub/api/v3/contents/generations/tasks/{id}` | sub2api Seedance 状态 stub（返回 succeeded + 按秒向上取整的计费用量） |
 
 SeedAudio 请求除 `model` 按 `audio.models` 做映射外原样转发；`content`、
 `audio_config`、`dubbing_config`、`include`、`output_format`、`watermark` 等字段
@@ -153,7 +155,8 @@ AgentGear 根据 `content[]` 识别火山官方的五类计费任务，并映射
 ### 3.1 输出 token 单价换算
 
 sub2api 按 `completion_tokens × 输出单价($/MTok) / 1,000,000 × 分组/用户/高峰倍率`
-收费。stub 返回的 `completion_tokens = usage.duration_ms`，所以：
+收费。stub 返回的 `completion_tokens = ceil(usage.duration_ms / 1000) × 1000`，
+即不足 1 秒按 1 秒计，所以：
 
 ```text
 sub2api 输出单价（USD / MTok）
@@ -178,8 +181,9 @@ sub2api 输出单价（USD / MTok）
 若该分组还混用其他模型或倍率，则直接把上表最后一列填进各别名的输出价。
 
 例如文生音频 90 秒：`duration_ms = 90000`，按 $2.3148/MTok 计
-`90000 / 1e6 × 2.3148 ≈ $0.2083`（约 ¥1.50 ÷ 7.2）。视频翻配按 `usage.duration_ms`
-（官方规则为输出音频时长）计，音频分轨也直接以响应的 `usage.duration_ms` 为准，
+`90000 / 1e6 × 2.3148 ≈ $0.2083`（约 ¥1.50 ÷ 7.2）。若 `duration_ms = 3280`，
+先向上取整到 4 秒，`completion_tokens = 4000`。视频翻配按 `usage.duration_ms`
+（官方规则为输出音频时长）取整后计费，音频分轨也以响应的 `usage.duration_ms` 为准，
 不要使用 `final_duration_ms`。价格和汇率变化时，只需改 sub2api 的别名输出单价，
 不需要改 AgentGear 配置。
 
@@ -372,8 +376,9 @@ stub 和真实 Seedance 流量。AgentGear 的计费 stub 路径
 
 ## 6. 已知限制 / 语义提示
 
-- sub2api 的计费粒度是**模型别名**：SeedAudio 通过五个别名区分价档，按 `duration_ms`
-  线性计费；sub2api 不会看到 `content` 里的参考素材详情。
+- sub2api 的计费粒度是**模型别名**：SeedAudio 通过五个别名区分价档，按
+  `duration_ms` 向上取整到整秒后的毫秒数线性计费；sub2api 不会看到 `content`
+  里的参考素材详情。
 - 用量明细里 `model` 是计费别名（如 `seed-audio-text`）、端点显示为 Seedance 任务路径，
   `output_tokens` 实际是毫秒数。这是复用 Seedance 计费通道的预期代价，建议给这组别名
   加 `seed-audio-` 前缀方便筛选。
@@ -396,7 +401,8 @@ go test ./internal/audio ./internal/config -count=1
 
 日志关键字：
 
-- `seedaudio generation completed`：上游成功并已落盘计费任务（含 tier、别名、duration_ms）；
+- `seedaudio generation completed`：上游成功并已落盘计费任务（含 tier、别名、duration_ms、
+  billed_duration_ms）；
 - `seedaudio billing settled`：sub2api create + get 都成功；
 - `seedaudio billing settlement failed`：某次结算失败，记录 `attempt` 与错误原因；
 - `seedaudio billing credential rejected` / `seedaudio billing preflight failed`：模式 A

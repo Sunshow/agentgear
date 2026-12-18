@@ -20,13 +20,16 @@ var taskBucket = []byte("seedaudio_billing_tasks")
 // sub2api's Seedance flow treats it as the task id and derives both the
 // ownership/billing keys and the durable usage request id from it.
 type BillingTask struct {
-	ID               string `json:"id"`
-	UpstreamID       string `json:"upstream_id"`
-	Model            string `json:"model"`
-	UpstreamModel    string `json:"upstream_model"`
-	Tier             string `json:"tier"`
-	BillingModel     string `json:"billing_model"`
-	DurationMs       int64  `json:"duration_ms"`
+	ID            string `json:"id"`
+	UpstreamID    string `json:"upstream_id"`
+	Model         string `json:"model"`
+	UpstreamModel string `json:"upstream_model"`
+	Tier          string `json:"tier"`
+	BillingModel  string `json:"billing_model"`
+	DurationMs    int64  `json:"duration_ms"`
+	// BilledDurationMs is DurationMs rounded up to a whole second. The channel
+	// bills any partial second as a full second, so this is what sub2api bills.
+	BilledDurationMs int64  `json:"billed_duration_ms,omitempty"`
 	CredentialSource string `json:"credential_source"`
 	Status           string `json:"status"`
 	Attempts         int    `json:"attempts"`
@@ -34,6 +37,27 @@ type BillingTask struct {
 	CreatedAt        int64  `json:"created_at"`
 	UpdatedAt        int64  `json:"updated_at"`
 	SettledAt        int64  `json:"settled_at,omitempty"`
+}
+
+// billableDurationMs converts the Ark usage.duration_ms to the channel's
+// per-second billing basis: partial seconds round up to a full second.
+func billableDurationMs(durationMs int64) int64 {
+	if durationMs <= 0 {
+		return 0
+	}
+	return ((durationMs + 999) / 1000) * 1000
+}
+
+// billingTokens is the completion_tokens value returned by the stub. Older
+// persisted tasks without BilledDurationMs still use the rounded-up duration.
+func (t *BillingTask) billingTokens() int64 {
+	if t == nil {
+		return 0
+	}
+	if t.BilledDurationMs > 0 {
+		return t.BilledDurationMs
+	}
+	return billableDurationMs(t.DurationMs)
 }
 
 // Store is the bbolt-backed billing task store. The gateway shares one store

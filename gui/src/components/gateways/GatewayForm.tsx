@@ -608,7 +608,7 @@ export function GatewayForm({ open, onClose, gateway }: GatewayFormProps) {
                       <p className="text-xs text-muted-foreground">
                         Configure each alias price in sub2api group per-model pricing: billing mode Token,
                         input 0, output $/MTok = CNY/min ÷ FX × 16.6667. The stub returns
-                        completion_tokens = usage.duration_ms.
+                        completion_tokens = usage.duration_ms rounded up to whole seconds.
                       </p>
                     </div>
                   )}

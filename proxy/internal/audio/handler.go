@@ -395,6 +395,7 @@ func (h *Handler) recordCompletedGeneration(
 		Tier:             tier,
 		BillingModel:     billingModel,
 		DurationMs:       usage.DurationMs,
+		BilledDurationMs: billableDurationMs(usage.DurationMs),
 		CredentialSource: credSource,
 		Status:           BillingStatusPending,
 		CreatedAt:        now,
@@ -415,6 +416,7 @@ func (h *Handler) recordCompletedGeneration(
 		zap.String("tier", tier),
 		zap.String("billing_model", billingModel),
 		zap.Int64("duration_ms", usage.DurationMs),
+		zap.Int64("billed_duration_ms", task.BilledDurationMs),
 		zap.Duration("elapsed", elapsed))
 
 	h.settleTask(task, billingKey)
@@ -464,6 +466,7 @@ func (h *Handler) settleTask(task *BillingTask, key string) bool {
 			zap.String("tier", task.Tier),
 			zap.String("billing_model", task.BillingModel),
 			zap.Int64("duration_ms", task.DurationMs),
+			zap.Int64("billed_duration_ms", task.billingTokens()),
 			zap.Int("attempt", current.Attempts+1),
 			zap.Error(err))
 		return false
@@ -483,6 +486,7 @@ func (h *Handler) settleTask(task *BillingTask, key string) bool {
 		zap.String("tier", task.Tier),
 		zap.String("billing_model", task.BillingModel),
 		zap.Int64("duration_ms", task.DurationMs),
+		zap.Int64("billed_duration_ms", task.billingTokens()),
 		zap.Int("attempt", current.Attempts+1))
 	return true
 }
@@ -567,7 +571,8 @@ func (h *Handler) stubCreate(c *gin.Context) {
 // stubGet implements GET <prefix>/stub/api/v3/contents/generations/tasks/{id}.
 // A billing record is only created after Ark returned a successful response,
 // so the stub always reports it as succeeded with completion_tokens set to
-// usage.duration_ms. sub2api then settles the billing model alias.
+// usage.duration_ms rounded up to whole seconds. sub2api then settles the
+// billing model alias.
 func (h *Handler) stubGet(c *gin.Context, id string) {
 	if !h.stubAuthorized(c) {
 		h.writeError(c, http.StatusUnauthorized, "unauthorized", "invalid stub api key")
@@ -586,7 +591,7 @@ func (h *Handler) stubGet(c *gin.Context, id string) {
 		"id":     task.ID,
 		"model":  task.BillingModel,
 		"status": "succeeded",
-		"usage":  gin.H{"completion_tokens": task.DurationMs},
+		"usage":  gin.H{"completion_tokens": task.billingTokens()},
 	})
 }
 

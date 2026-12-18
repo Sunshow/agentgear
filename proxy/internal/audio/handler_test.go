@@ -401,8 +401,8 @@ func TestGenerateBillingTiers(t *testing.T) {
 			if lastMarker != handler.taskID(upstreamID) || !strings.HasPrefix(lastMarker, "sa_") {
 				t.Fatalf("billing marker = %q, want %q", lastMarker, handler.taskID(upstreamID))
 			}
-			if len(tokens) != 1 || tokens[0] != 25080 {
-				t.Fatalf("billed tokens = %#v, want [25080]", tokens)
+			if len(tokens) != 1 || tokens[0] != 26000 {
+				t.Fatalf("billed tokens = %#v, want [26000] (25080ms rounded up to whole seconds)", tokens)
 			}
 
 			task, found, err := handler.store.Get(lastMarker)
@@ -410,7 +410,7 @@ func TestGenerateBillingTiers(t *testing.T) {
 				t.Fatalf("stored billing task not found: found=%v err=%v", found, err)
 			}
 			if task.Status != BillingStatusSettled || task.Tier != tc.wantTier || task.BillingModel != tc.wantAlias ||
-				task.DurationMs != 25080 || task.Attempts != 1 || task.CredentialSource != CredentialSourceRequest ||
+				task.DurationMs != 25080 || task.BilledDurationMs != 26000 || task.Attempts != 1 || task.CredentialSource != CredentialSourceRequest ||
 				task.UpstreamID != upstreamID || task.UpstreamModel != "doubao-seed-audio-1-5-261128" {
 				t.Fatalf("unexpected stored billing task: %#v", task)
 			}
@@ -418,6 +418,28 @@ func TestGenerateBillingTiers(t *testing.T) {
 				t.Fatalf("settled request credential was not cleared from memory")
 			}
 		})
+	}
+}
+
+func TestBillableDurationMsRoundsUpToWholeSeconds(t *testing.T) {
+	cases := map[int64]int64{
+		0:     0,
+		1:     1000,
+		999:   1000,
+		1000:  1000,
+		1001:  2000,
+		3280:  4000,
+		25080: 26000,
+		60000: 60000,
+	}
+	for input, want := range cases {
+		if got := billableDurationMs(input); got != want {
+			t.Errorf("billableDurationMs(%d) = %d, want %d", input, got, want)
+		}
+	}
+	legacy := &BillingTask{DurationMs: 1234}
+	if got := legacy.billingTokens(); got != 2000 {
+		t.Errorf("legacy task billingTokens() = %d, want 2000", got)
 	}
 }
 
@@ -567,7 +589,7 @@ func TestConfiguredBillingKeyRetriesWithWorker(t *testing.T) {
 	sub.mu.Lock()
 	preflight, creates, gets, billed, tokens := sub.preflightCalls, sub.createCalls, sub.getCalls, sub.billed, append([]int64(nil), sub.billedTokens...)
 	sub.mu.Unlock()
-	if preflight != 0 || creates != 2 || gets != 1 || billed != 1 || len(tokens) != 1 || tokens[0] != 4321 {
+	if preflight != 0 || creates != 2 || gets != 1 || billed != 1 || len(tokens) != 1 || tokens[0] != 5000 {
 		t.Fatalf("unexpected sub2api calls after retry: preflight=%d create=%d get=%d billed=%d tokens=%v",
 			preflight, creates, gets, billed, tokens)
 	}
@@ -625,7 +647,7 @@ func TestRequestCredentialRetryAfterStatusFailure(t *testing.T) {
 	sub.mu.Lock()
 	preflight, creates, gets, billed, tokens := sub.preflightCalls, sub.createCalls, sub.getCalls, sub.billed, append([]int64(nil), sub.billedTokens...)
 	sub.mu.Unlock()
-	if preflight != 1 || creates != 2 || gets != 2 || billed != 1 || len(tokens) != 1 || tokens[0] != 900 {
+	if preflight != 1 || creates != 2 || gets != 2 || billed != 1 || len(tokens) != 1 || tokens[0] != 1000 {
 		t.Fatalf("unexpected calls after retry: preflight=%d create=%d get=%d billed=%d tokens=%v",
 			preflight, creates, gets, billed, tokens)
 	}
@@ -773,7 +795,7 @@ func TestStubCreateAndStatus(t *testing.T) {
 	if err := json.Unmarshal(status.Body.Bytes(), &statusBody); err != nil {
 		t.Fatalf("decode stub status: %v", err)
 	}
-	if statusBody.ID != "sa_manual_1" || statusBody.Model != "seed-audio-text" || statusBody.Status != "succeeded" || statusBody.Usage.CompletionTokens != 1234 {
+	if statusBody.ID != "sa_manual_1" || statusBody.Model != "seed-audio-text" || statusBody.Status != "succeeded" || statusBody.Usage.CompletionTokens != 2000 {
 		t.Fatalf("unexpected stub status: %s", status.Body.String())
 	}
 
