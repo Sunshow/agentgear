@@ -29,23 +29,51 @@ Sub2API 原生 Seedance 接口按 `usage.completion_tokens × 模型输出 token
 |---|---|---:|---|---:|---:|
 | `doubao-seedance-2-5-flash-261115` | 480p | 否（无视） | `seedance-2-5-flash-480p` | 46 | 0.000046 |
 | `doubao-seedance-2-5-flash-261115` | 480p | 是（含视） | `seedance-2-5-flash-480p-with-video` | 28 | 0.000028 |
-| `doubao-seedance-2-5-flash-261115` | 720p | 否 | `seedance-2-5-flash-720p` | 46 | 0.000046 |
-| `doubao-seedance-2-5-flash-261115` | 720p | 是 | `seedance-2-5-flash-720p-with-video` | 28 | 0.000028 |
-| `doubao-seedance-2-5-260628` | 480p | 否 | `seedance-2-5-480p` | 70 | 0.000070 |
-| `doubao-seedance-2-5-260628` | 480p | 是 | `seedance-2-5-480p-with-video` | 42 | 0.000042 |
-| `doubao-seedance-2-5-260628` | 720p | 否 | `seedance-2-5-720p` | 70 | 0.000070 |
-| `doubao-seedance-2-5-260628` | 720p | 是 | `seedance-2-5-720p-with-video` | 42 | 0.000042 |
-| `doubao-seedance-2-5-260628` | 1080p | 否 | `seedance-2-5-1080p` | 77 | 0.000077 |
-| `doubao-seedance-2-5-260628` | 1080p | 是 | `seedance-2-5-1080p-with-video` | 46 | 0.000046 |
-| `doubao-seedance-2-5-260628` | 4k | 否 | `seedance-2-5-4k` | 31 | 0.000031 |
-| `doubao-seedance-2-5-260628` | 4k | 是 | `seedance-2-5-4k-with-video` | 19 | 0.000019 |
+| `doubao-seedance-2-5-flash-261115` | 720p | 否（无视） | `seedance-2-5-flash-720p` | 46 | 0.000046 |
+| `doubao-seedance-2-5-flash-261115` | 720p | 是（含视） | `seedance-2-5-flash-720p-with-video` | 28 | 0.000028 |
+| `doubao-seedance-2-5-260628` | 480p | 否（无视） | `seedance-2-5-480p` | 70 | 0.000070 |
+| `doubao-seedance-2-5-260628` | 480p | 是（含视） | `seedance-2-5-480p-with-video` | 42 | 0.000042 |
+| `doubao-seedance-2-5-260628` | 720p | 否（无视） | `seedance-2-5-720p` | 70 | 0.000070 |
+| `doubao-seedance-2-5-260628` | 720p | 是（含视） | `seedance-2-5-720p-with-video` | 42 | 0.000042 |
+| `doubao-seedance-2-5-260628` | 1080p | 否（无视） | `seedance-2-5-1080p` | 77 | 0.000077 |
+| `doubao-seedance-2-5-260628` | 1080p | 是（含视） | `seedance-2-5-1080p-with-video` | 46 | 0.000046 |
+| `doubao-seedance-2-5-260628` | 4k | 否（无视） | `seedance-2-5-4k` | 31 | 0.000031 |
+| `doubao-seedance-2-5-260628` | 4k | 是（含视） | `seedance-2-5-4k-with-video` | 19 | 0.000019 |
+| `doubao-seedance-2-0-260128` | 480p | 否（无视） | `seedance-2-0-480p` | 46 | 0.000046 |
+| `doubao-seedance-2-0-260128` | 480p | 是（含视） | `seedance-2-0-480p-with-video` | 28 | 0.000028 |
+| `doubao-seedance-2-0-260128` | 720p | 否（无视） | `seedance-2-0-720p` | 46 | 0.000046 |
+| `doubao-seedance-2-0-260128` | 720p | 是（含视） | `seedance-2-0-720p-with-video` | 28 | 0.000028 |
+| `doubao-seedance-2-0-260128` | 1080p | 否（无视） | `seedance-2-0-1080p` | 51 | 0.000051 |
+| `doubao-seedance-2-0-260128` | 1080p | 是（含视） | `seedance-2-0-1080p-with-video` | 31 | 0.000031 |
+| `doubao-seedance-2-0-260128` | 4k | 否（无视） | `seedance-2-0-4k` | 26 | 0.000026 |
+| `doubao-seedance-2-0-260128` | 4k | 是（含视） | `seedance-2-0-4k-with-video` | 16 | 0.000016 |
+| `doubao-seedance-2-0-fast-260128` | 480p | 否（无视） | `seedance-2-0-fast-480p` | 37 | 0.000037 |
+| `doubao-seedance-2-0-fast-260128` | 480p | 是（含视） | `seedance-2-0-fast-480p-with-video` | 22 | 0.000022 |
+| `doubao-seedance-2-0-fast-260128` | 720p | 否（无视） | `seedance-2-0-fast-720p` | 37 | 0.000037 |
+| `doubao-seedance-2-0-fast-260128` | 720p | 是（含视） | `seedance-2-0-fast-720p-with-video` | 22 | 0.000022 |
+| `doubao-seedance-2-0-fast-260128-s` | 480p | 否（无视） | `seedance-2-0-fast-s-480p` | 37 | 0.000037 |
+| `doubao-seedance-2-0-fast-260128-s` | 480p | 是（含视） | `seedance-2-0-fast-s-480p-with-video` | 22 | 0.000022 |
+| `doubao-seedance-2-0-fast-260128-s` | 720p | 否（无视） | `seedance-2-0-fast-s-720p` | 37 | 0.000037 |
+| `doubao-seedance-2-0-fast-260128-s` | 720p | 是（含视） | `seedance-2-0-fast-s-720p-with-video` | 22 | 0.000022 |
+| `doubao-seedance-2-0-mini-260615` | 480p | 否（无视） | `seedance-2-0-mini-480p` | 23 | 0.000023 |
+| `doubao-seedance-2-0-mini-260615` | 480p | 是（含视） | `seedance-2-0-mini-480p-with-video` | 14 | 0.000014 |
+| `doubao-seedance-2-0-mini-260615` | 720p | 否（无视） | `seedance-2-0-mini-720p` | 23 | 0.000023 |
+| `doubao-seedance-2-0-mini-260615` | 720p | 是（含视） | `seedance-2-0-mini-720p-with-video` | 14 | 0.000014 |
 
 说明：
 
-- **每个规格一个独立计费别名**：2.5 Flash 4 个（480p/720p × 无视/含视），
-  Seedance 2.5 8 个（480p/720p/1080p/4k × 无视/含视），合计 12 个别名、
-  12 条 `(model, resolution, video_input) → alias` 映射。即使 480p/720p 当前同价，
-  渠道模型定价也分列，便于用量对账和以后分别调价。
+- **每个规格一个独立计费别名**：sg02 当前共 6 个模型、32 个规格别名：
+  - Seedance 2.5 Flash：4 个（480p/720p × 无视/含视）
+  - Seedance 2.5：8 个（480p/720p/1080p/4k × 无视/含视）
+  - Seedance 2.0：8 个（480p/720p/1080p/4k × 无视/含视）
+  - Seedance 2.0 Fast（`-260128`）：4 个（480p/720p × 无视/含视）
+  - Seedance 2.0 Fast-S（`-260128-s`）：4 个（480p/720p × 无视/含视）
+  - Seedance 2.0 Mini（`-260615`）：4 个（480p/720p × 无视/含视）
+  即使 480p/720p 当前同价，渠道模型定价也分列，便于用量对账和以后分别调价。
+- 截图红字折扣（2.0 为 7 折、Fast 为 4.5 折、Fast-S 为 4.8 折、Mini 为 3.5 折；
+  2.5 / 2.5 Flash 为 7 折）**没有**写入渠道价；渠道价统一使用上表原价。
+  2026-12-19 13:25 按要求把 sg02 的六个 Seedance 分组倍率都设为 `1.0`。
+  后续若按折扣售卖，改对应分组的 `rate_multiplier`（或相应调渠道价）。
 - 2026-12-19 初次接通时曾把同价的 480p/720p 合并为 4 个别名（`seedance-2-5-flash`、
   `seedance-2-5-flash-with-video`、`seedance-2-5`、`seedance-2-5-with-video`），
   后按规格拆开；旧别名已从渠道定价和配置移除，仅可能留在历史 usage_log 中。
@@ -167,20 +195,31 @@ gateways:
 
 ## 6. sub2api 侧配置（sg02 当前做法）
 
-group 80 `doubao-seedance-2-5-flash-261115` 和 group 83 `doubao-seedance-2-5-260628`
-创建时为 `platform=openai`、`allow_image_generation=true`、倍率 1.0（倍率由分组设置另行调整）。
-当前 sg02 只给 group 80 的 `sd25f` Key 发过真实测试；group 83 需要另外创建 API Key。
+sg02 现有六个 Seedance 分组（均为 `platform=openai`、`allow_image_generation=true`、1.0x）：
+
+| group | 名称/模型 |
+|---:|---|
+| 80 | `doubao-seedance-2-5-flash-261115` |
+| 83 | `doubao-seedance-2-5-260628` |
+| 84 | `doubao-seedance-2-0-260128` |
+| 85 | `doubao-seedance-2-0-fast-260128` |
+| 86 | `doubao-seedance-2-0-fast-260128-s` |
+| 87 | `doubao-seedance-2-0-mini-260615` |
+
+历史 `sd25f` Key（821）和 `doubao-seedance-2-5-flash-261115` Key（824）都绑定 group 80。
+group 80 的计费渠道也带全部 32 个别名，因此 group 80 的 Key 可以调用全部 SD 模型
+（按 group 80 的倍率计费）；其他分组需另行创建 API Key。
 
 1. **计费通道**：channel `seedance`（sg02 id 7），`billing_model_source=channel_mapped`，
-   通过 `channel_groups` 关联到 group 80 / 83。`channel_model_pricing` 有 12 条（每规格一条）
-   `billing_mode=token`、`input_price=0` 的以上别名单价（原始刊例价）。
+   通过 `channel_groups` 关联到 group 80 / 83 / 84 / 85 / 86 / 87。`channel_model_pricing`
+   有 32 条（每规格一条）`billing_mode=token`、`input_price=0` 的以上别名单价（原始刊例价）。
    `channels.model_mapping={}`；模型档位由 AgentGear 选择后直接作为 billing model 请求。
 2. **唯一账号**：把原来直连 token.xinhankr 的 Seedance 账号（sg02 id 234）移出 group 80；
    新建 `volc-seedance-billing-stub`（sg02 id 237），复制现有 SeedAudio stub 的凭证并把：
    - `base_url` 改为 `http://agentgear:9000/volc/video/stub`
    - `openai_capabilities` 保持 `["seedance"]`
-   - `credentials.model_mapping` 包含全部 12 个计费别名 → 同名
-   - 加入 group 80、83（优先级 1）
+   - `credentials.model_mapping` 包含全部 32 个计费别名 → 同名
+   - 加入 group 80、83、84、85、86、87（优先级 1）
    每组只能让这个 stub 账号参与 Seedance 路由；如果保留旧的直连账号在组里，sub2api 可能
    把 billing 请求发给真实上游，导致 `503 No eligible Seedance accounts` 或错误计费。
 3. **渠道缓存**：通过 SQL 直接改 scheduler 快照涉及的表后，插入
@@ -288,4 +327,17 @@ go test -race ./...
   `rate_multiplier=1.0`（`38830 × 0.000046 = 1.78618`）。用户分组倍率未调整（1.0）。
 
 > 真实测试会产生上游费用，重复联调前先确认余额和是否需要使用测试 Key。
-> 备注：上节 `usage_logs.id=7679194` 是 12 个别名拆分前的首次联调记录，因此其中 `model` 还是旧的合并别名 `seedance-2-5-flash`；金额与 token 对应关系不受影响。拆规格后的配置/渠道已另按 12 个别名核对一致（未再产生上游费用）。
+> 备注：上节 `usage_logs.id=7679194` 是 12 个别名拆分前的首次联调记录，因此其中 `model` 还是旧的合并别名 `seedance-2-5-flash`；金额与 token 对应关系不受影响。拆规格后的配置/渠道已按别名核对一致（未再产生上游费用）。
+
+### 2026-12-19 13:25 — 扩充 Seedance 2.0 系列
+
+- 按用户提供的四张价格截图新增：
+  `doubao-seedance-2-0-260128`、`doubao-seedance-2-0-fast-260128`、
+  `doubao-seedance-2-0-fast-260128-s`、`doubao-seedance-2-0-mini-260615`。
+- sg02 AgentGear `video.billing.models` 从 12 条扩到 **32 条**（6 模型 × 各规格别名），
+  计费别名命名规则仍为 `seedance-<系列>-<分辨率>[-with-video]`。
+- Sub2API 新建 group 84–87（名称同模型 ID），并把所有 6 个 Seedance 分组倍率
+  统一设为 `1.0`；channel 7 `seedance` 重新写入 32 条原价渠道定价；
+  stub 账号 237 的 `model_mapping` 扩到 32 个别名，并加入所有 6 个分组。
+- 已核对：AgentGear 的 32 别名集合 = channel 7 的 32 定价别名集合 = stub 账号的
+  32 个映射键；六个分组倍率均为 `1.0000`。未为新分组创建 API Key，也未产生上游费用。
