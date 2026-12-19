@@ -199,10 +199,6 @@ gateways:
   #         - {model: doubao-seedance-2-0-fast-260128, resolution: 480p, video_input: true, billing_model: seedance-2-0-fast-480p-with-video}
   #         - {model: doubao-seedance-2-0-fast-260128, resolution: 720p, video_input: false, billing_model: seedance-2-0-fast-720p}
   #         - {model: doubao-seedance-2-0-fast-260128, resolution: 720p, video_input: true, billing_model: seedance-2-0-fast-720p-with-video}
-  #         - {model: doubao-seedance-2-0-fast-260128-s, resolution: 480p, video_input: false, billing_model: seedance-2-0-fast-s-480p}
-  #         - {model: doubao-seedance-2-0-fast-260128-s, resolution: 480p, video_input: true, billing_model: seedance-2-0-fast-s-480p-with-video}
-  #         - {model: doubao-seedance-2-0-fast-260128-s, resolution: 720p, video_input: false, billing_model: seedance-2-0-fast-s-720p}
-  #         - {model: doubao-seedance-2-0-fast-260128-s, resolution: 720p, video_input: true, billing_model: seedance-2-0-fast-s-720p-with-video}
   #         - {model: doubao-seedance-2-0-mini-260615, resolution: 480p, video_input: false, billing_model: seedance-2-0-mini-480p}
   #         - {model: doubao-seedance-2-0-mini-260615, resolution: 480p, video_input: true, billing_model: seedance-2-0-mini-480p-with-video}
   #         - {model: doubao-seedance-2-0-mini-260615, resolution: 720p, video_input: false, billing_model: seedance-2-0-mini-720p}
