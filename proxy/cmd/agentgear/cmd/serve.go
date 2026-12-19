@@ -230,6 +230,56 @@ func runServe(cmd *cobra.Command, args []string) {
 				continue
 			}
 
+			if gw.Protocol == audio.TTSProtocol {
+				if audioStore == nil {
+					opened, err := audio.OpenStore(cfg.Audio.StorePath, time.Duration(cfg.Audio.TaskTTLHours)*time.Hour)
+					if err != nil {
+						return 0, fmt.Errorf("failed to open audio task store: %w", err)
+					}
+					audioStore = opened
+				}
+				requestTimeout := time.Duration(cfg.Audio.RequestTimeoutSeconds) * time.Second
+				if gw.Timeout > 0 {
+					requestTimeout = time.Duration(gw.Timeout) * time.Second
+				}
+				var (
+					apiKey  string
+					billing *audio.TTSBillingConfig
+				)
+				if gw.TTS != nil {
+					apiKey = gw.TTS.APIKey
+					if b := gw.TTS.Billing; b != nil && b.Enabled {
+						billing = &audio.TTSBillingConfig{
+							Sub2APIURL:     b.Sub2APIURL,
+							APIKey:         b.APIKey,
+							StubAPIKey:     b.StubAPIKey,
+							Model:          b.Model,
+							RequestTimeout: time.Duration(b.RequestTimeoutSeconds) * time.Second,
+							RetryInterval:  time.Duration(b.RetryIntervalSeconds) * time.Second,
+						}
+					}
+				}
+				ttsAdapter, err := audio.NewTTSAdapter(audio.TTSConfig{
+					Prefix:          gw.Path,
+					Upstream:        gw.Upstream,
+					APIKey:          apiKey,
+					RequestTimeout:  requestTimeout,
+					MaxRequestBytes: int64(cfg.Audio.MaxRequestMB) << 20,
+					Store:           audioStore,
+					StorePath:       cfg.Audio.StorePath,
+					TaskTTL:         time.Duration(cfg.Audio.TaskTTLHours) * time.Hour,
+					Billing:         billing,
+				}, businessLogger.Logger)
+				if err != nil {
+					return 0, fmt.Errorf("failed to start tts gateway %s: %w", gw.Name, err)
+				}
+				ttsAdapter.Register(r)
+				newAudioAdapters = append(newAudioAdapters, ttsAdapter)
+				businessLogger.Sugar().Infof("SeedTTS gateway '%s' registered: %s/* protocol=%s -> %s (billing=%v)",
+					gw.Name, gw.Path, gw.Protocol, gw.Upstream, billing != nil)
+				continue
+			}
+
 			if gw.Protocol != "" {
 				if videoStore == nil {
 					opened, err := video.OpenStore(cfg.Video.StorePath, time.Duration(cfg.Video.TaskTTLHours)*time.Hour)

@@ -21,6 +21,7 @@ export interface GatewayConfig {
     models?: Record<string, string>
   }
   audio?: AudioGatewayConfig
+  tts?: TTSGatewayConfig
   timeout: number
   enabled: boolean
 }
@@ -45,6 +46,21 @@ export interface AudioBillingConfig {
     dubbing?: string
     separation?: string
   }
+}
+
+export interface TTSGatewayConfig {
+  api_key?: string
+  billing?: TTSBillingConfig
+}
+
+export interface TTSBillingConfig {
+  enabled?: boolean
+  sub2api_url?: string
+  api_key?: string
+  stub_api_key?: string
+  model?: string
+  request_timeout_seconds?: number
+  retry_interval_seconds?: number
 }
 
 interface GatewayState {

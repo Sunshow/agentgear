@@ -68,6 +68,7 @@ type GatewayConfig struct {
 	Protocol string              `mapstructure:"protocol" json:"protocol" yaml:"protocol"`
 	Video    *VideoGatewayConfig `mapstructure:"video" json:"video,omitempty" yaml:"video,omitempty"`
 	Audio    *AudioGatewayConfig `mapstructure:"audio" json:"audio,omitempty" yaml:"audio,omitempty"`
+	TTS      *TTSGatewayConfig   `mapstructure:"tts" json:"tts,omitempty" yaml:"tts,omitempty"`
 	Timeout  int                 `mapstructure:"timeout" json:"timeout" yaml:"timeout"`
 	Enabled  bool                `mapstructure:"enabled" json:"enabled" yaml:"enabled"`
 }
@@ -148,6 +149,31 @@ type AudioBillingModels struct {
 	VideoReference string `mapstructure:"video_reference" json:"video_reference" yaml:"video_reference"`
 	Dubbing        string `mapstructure:"dubbing" json:"dubbing" yaml:"dubbing"`
 	Separation     string `mapstructure:"separation" json:"separation" yaml:"separation"`
+}
+
+// TTSGatewayConfig holds per-gateway settings for a seedtts adapter.
+type TTSGatewayConfig struct {
+	// APIKey is the Doubao Speech console API Key sent upstream as X-Api-Key.
+	APIKey  string            `mapstructure:"api_key" json:"api_key,omitempty" yaml:"api_key,omitempty"`
+	Billing *TTSBillingConfig `mapstructure:"billing" json:"billing,omitempty" yaml:"billing,omitempty"`
+}
+
+// TTSBillingConfig enables character-based settlement through one sub2api
+// billing model alias. The stub returns completion_tokens = billable chars.
+type TTSBillingConfig struct {
+	Enabled bool `mapstructure:"enabled" json:"enabled" yaml:"enabled"`
+	// Sub2APIURL is the base URL of the sub2api deployment.
+	Sub2APIURL string `mapstructure:"sub2api_url" json:"sub2api_url" yaml:"sub2api_url"`
+	// APIKey is an optional fixed sub2api API key. Empty uses the caller's
+	// X-Api-Key / Authorization bearer token.
+	APIKey string `mapstructure:"api_key" json:"api_key,omitempty" yaml:"api_key,omitempty"`
+	// StubAPIKey authenticates the Seedance account when it calls this
+	// gateway's stub.
+	StubAPIKey string `mapstructure:"stub_api_key" json:"stub_api_key,omitempty" yaml:"stub_api_key,omitempty"`
+	// Model is the sub2api billing model alias, e.g. seed-tts-3.
+	Model                 string `mapstructure:"model" json:"model" yaml:"model"`
+	RequestTimeoutSeconds int    `mapstructure:"request_timeout_seconds" json:"request_timeout_seconds,omitempty" yaml:"request_timeout_seconds,omitempty"`
+	RetryIntervalSeconds  int    `mapstructure:"retry_interval_seconds" json:"retry_interval_seconds,omitempty" yaml:"retry_interval_seconds,omitempty"`
 }
 
 type LoggingConfig struct {

@@ -170,3 +170,54 @@ gateways:
 		t.Fatalf("audio config lost in JSON round trip: %s", encoded)
 	}
 }
+
+func TestLoadTTSGateway(t *testing.T) {
+	path := writeConfig(t, `
+gateways:
+  - name: volc-seedtts
+    path: /volc/voice
+    upstream: https://voice.cn-beijing.volces.com/api/v3
+    protocol: seedtts
+    enabled: true
+    tts:
+      api_key: speech-key
+      billing:
+        enabled: true
+        sub2api_url: http://127.0.0.1:8080
+        stub_api_key: stub-secret
+        model: seed-tts-3
+        request_timeout_seconds: 12
+        retry_interval_seconds: 20
+`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Gateways) != 1 {
+		t.Fatalf("gateways = %#v", cfg.Gateways)
+	}
+	gateway := cfg.Gateways[0]
+	if gateway.Protocol != "seedtts" || gateway.TTS == nil {
+		t.Fatalf("tts gateway = %#v", gateway)
+	}
+	if gateway.TTS.APIKey != "speech-key" || gateway.TTS.Billing == nil {
+		t.Fatalf("tts settings = %#v", gateway.TTS)
+	}
+	billing := gateway.TTS.Billing
+	if !billing.Enabled || billing.Sub2APIURL != "http://127.0.0.1:8080" ||
+		billing.StubAPIKey != "stub-secret" || billing.Model != "seed-tts-3" ||
+		billing.RequestTimeoutSeconds != 12 || billing.RetryIntervalSeconds != 20 {
+		t.Fatalf("tts billing = %#v", billing)
+	}
+	encoded, err := json.Marshal(gateway)
+	if err != nil {
+		t.Fatalf("marshal gateway: %v", err)
+	}
+	var decoded GatewayConfig
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("unmarshal gateway: %v", err)
+	}
+	if decoded.TTS == nil || decoded.TTS.Billing == nil || decoded.TTS.Billing.Model != "seed-tts-3" {
+		t.Fatalf("tts config lost in JSON round trip: %s", encoded)
+	}
+}

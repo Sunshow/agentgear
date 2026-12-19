@@ -187,7 +187,7 @@ sub2api 输出单价（USD / MTok）
 不要使用 `final_duration_ms`。价格和汇率变化时，只需改 sub2api 的别名输出单价，
 不需要改 AgentGear 配置。
 
-### 3.2 后续接入 doubao-seed-tts-3.0 的注意点
+### 3.2 doubao-seed-tts-3.0 的接入方式
 
 Seed TTS 3.0 不属于火山方舟 Content Generation API，不能塞进
 `/api/v3/contents/generations`：
@@ -200,7 +200,7 @@ Seed TTS 3.0 不属于火山方舟 Content Generation API，不能塞进
   TTS 3.0 一个汉字算 2 个字符，其它字符/标点/空格各算 1 个字符，SSML 标签也计费；
 - 只支持 3.0 音色，需要单独开通豆包语音服务与 API Key。
 
-因此它应作为独立协议适配器（例如 `protocol: seedtts`）接入：客户端仍带 sub2api 用户 Key
+它作为独立协议适配器 `protocol: seedtts` 接入：客户端仍带 sub2api 用户 Key
 （兼容 `X-Api-Key` 请求头），AgentGear 换成配置的语音 Key 请求上游；响应流式透传，
 按请求文本规则统计计费字符，再走同一套 Seedance stub 思路结算（此时 stub 的
 `completion_tokens = 本次计费字符数`，sub2api 输出单价 = 元/万字符 ÷ 汇率 × 100）。
@@ -219,9 +219,9 @@ AgentGear 内部挂载：
 
 `gateways[].path` 本身支持多段路径，现有 `/seedaudio` 也可以继续用；新部署建议直接用
 `/volc/ark`、`/volc/voice` 这种按厂商/协议家族划分的挂载点。多协议同时开启时，
-计费 stub 最好提升为一个共享的内部路径（同一任务库、同一 `stub_api_key`），
-这样 sub2api 只需要配置一个 Seedance 计费账号；当前 SeedAudio 版本的 stub 位于
-`<path>/stub/...`，接入 TTS 适配器时应一并做这个收敛。
+SeedTTS 与 SeedAudio 共用 `audio.store_path` 任务库；sub2api 的同一个 Seedance
+stub 账号即可读取两者任务，无需另建账号。完整配置和价格换算见
+[seedtts-billing.md](seedtts-billing.md)。
 
 ## 4. 计费鉴权模式
 
@@ -308,7 +308,7 @@ server {
     #     proxy_send_timeout 600s;
     # }
 
-    # 后续 TTS 3.0（接入 seedtts 适配器后启用；转给 /volc/voice）
+    # SeedTTS 3.0（protocol: seedtts；转给 /volc/voice）
     # location ^~ /api/v3/text-to-speech/ {
     #     rewrite ^/api/v3/(.*)$ /volc/voice/api/v3/$1 break;
     #     proxy_pass http://agentgear_media;

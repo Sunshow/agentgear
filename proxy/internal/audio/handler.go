@@ -396,6 +396,7 @@ func (h *Handler) recordCompletedGeneration(
 		BillingModel:     billingModel,
 		DurationMs:       usage.DurationMs,
 		BilledDurationMs: billableDurationMs(usage.DurationMs),
+		GatewayPrefix:    h.cfg.Prefix,
 		CredentialSource: credSource,
 		Status:           BillingStatusPending,
 		CreatedAt:        now,
@@ -518,6 +519,9 @@ func (h *Handler) retryPending() {
 	}
 	fixedKey := strings.TrimSpace(h.cfg.Billing.APIKey)
 	for _, task := range tasks {
+		if !taskOwnedBy(task, h.cfg.Prefix) {
+			continue
+		}
 		var key string
 		if task.CredentialSource == CredentialSourceConfig {
 			key = fixedKey

@@ -124,6 +124,35 @@ gateways:
   #         dubbing: "seed-audio-dubbing"
   #         separation: "seed-audio-separation"
 
+  # SeedTTS protocol gateway (Doubao Seed TTS 3.0 streaming HTTP).
+  # Forwards <path>/api/v3/text-to-speech/{voice_id}/streaming to Doubao Speech
+  # using tts.api_key as X-Api-Key. Optional billing stub is at
+  # <path>/stub/api/v3/contents/generations/tasks and shares audio.store_path.
+  # See docs/integration/seedtts-billing.md.
+  # - name: volc-seedtts
+  #   path: /volc/voice
+  #   upstream: https://voice.cn-beijing.volces.com/api/v3
+  #   protocol: seedtts
+  #   timeout: 600
+  #   enabled: true
+  #   tts:
+  #     # Doubao Speech console API Key (sent upstream as X-Api-Key), not an Ark key.
+  #     api_key: "your-doubao-speech-api-key"
+  #     billing:
+  #       enabled: true
+  #       sub2api_url: "http://sub2api:8080"
+  #       # Optional fixed sub2api API key. Empty uses the caller's X-Api-Key
+  #       # (or Authorization bearer) after validating it via /v1/usage.
+  #       api_key: ""
+  #       # Only needed if a sub2api Seedance account points Base URL at this
+  #       # gateway's own stub. Reusing the SeedAudio stub needs no second account.
+  #       stub_api_key: ""
+  #       # sub2api billing alias. Stub returns completion_tokens = billable chars
+  #       # (Han=2, other characters=1; SSML tags counted).
+  #       model: "seed-tts-3"
+  #       request_timeout_seconds: 10
+  #       retry_interval_seconds: 30
+
   # Alibaba Bailian protocol slot. The config shape is ready; the ali adapter
   # still needs its mapper before it can be enabled.
   # - name: orlucky-ali

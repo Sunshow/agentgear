@@ -14,6 +14,8 @@ import {
   GatewayConfig,
   AudioGatewayConfig,
   AudioBillingConfig,
+  TTSGatewayConfig,
+  TTSBillingConfig,
 } from '../../store/gateway-store'
 import { useConnectionStore } from '../../store/connection-store'
 
@@ -30,6 +32,8 @@ const DEFAULT_AUDIO_BILLING_MODELS = {
   dubbing: 'seed-audio-dubbing',
   separation: 'seed-audio-separation',
 }
+
+const DEFAULT_TTS_BILLING_MODEL = 'seed-tts-3'
 
 interface AudioModelRow {
   from: string
@@ -129,8 +133,11 @@ export function GatewayForm({ open, onClose, gateway }: GatewayFormProps) {
   }, [gateway, open])
 
   const isSeedAudio = (form.protocol || '').trim().toLowerCase() === 'seedaudio'
+  const isSeedTTS = (form.protocol || '').trim().toLowerCase() === 'seedtts'
   const audio = form.audio || {}
   const billing = audio.billing || {}
+  const tts = form.tts || {}
+  const ttsBilling = tts.billing || {}
 
   const updateAudio = (patch: Partial<AudioGatewayConfig>) => {
     setForm((prev) => ({ ...prev, audio: { ...(prev.audio || {}), ...patch } }))
@@ -166,6 +173,39 @@ export function GatewayForm({ open, onClose, gateway }: GatewayFormProps) {
               hasAliases || !checked
                 ? prevBilling.models
                 : { ...DEFAULT_AUDIO_BILLING_MODELS },
+          },
+        },
+      }
+    })
+  }
+
+  const updateTTS = (patch: Partial<TTSGatewayConfig>) => {
+    setForm((prev) => ({ ...prev, tts: { ...(prev.tts || {}), ...patch } }))
+  }
+
+  const updateTTSBilling = (patch: Partial<TTSBillingConfig>) => {
+    setForm((prev) => {
+      const prevTTS = prev.tts || {}
+      const prevBilling = prevTTS.billing || {}
+      return {
+        ...prev,
+        tts: { ...prevTTS, billing: { ...prevBilling, ...patch } },
+      }
+    })
+  }
+
+  const toggleTTSBilling = (checked: boolean) => {
+    setForm((prev) => {
+      const prevTTS = prev.tts || {}
+      const prevBilling = prevTTS.billing || {}
+      return {
+        ...prev,
+        tts: {
+          ...prevTTS,
+          billing: {
+            ...prevBilling,
+            enabled: checked,
+            model: prevBilling.model?.trim() || (checked ? DEFAULT_TTS_BILLING_MODEL : ''),
           },
         },
       }
@@ -259,6 +299,52 @@ export function GatewayForm({ open, onClose, gateway }: GatewayFormProps) {
         nextAudio.billing = nextBilling
       }
       payload.audio = nextAudio
+    }
+
+    if (isSeedTTS) {
+      const nextTTS: TTSGatewayConfig = { ...(form.tts || {}) }
+      if (nextTTS.api_key?.trim()) {
+        nextTTS.api_key = nextTTS.api_key.trim()
+      } else {
+        delete nextTTS.api_key
+      }
+      if (!nextTTS.api_key) {
+        setLocalError('SeedTTS requires the Doubao Speech API Key (tts.api_key)')
+        setLoading(false)
+        return
+      }
+      if (nextTTS.billing) {
+        const current = nextTTS.billing
+        const nextBilling: TTSBillingConfig = { enabled: Boolean(current.enabled) }
+        const sub2apiUrl = current.sub2api_url?.trim()
+        if (sub2apiUrl) nextBilling.sub2api_url = sub2apiUrl
+        const fixedKey = current.api_key?.trim()
+        if (fixedKey) nextBilling.api_key = fixedKey
+        const stubKey = current.stub_api_key?.trim()
+        if (stubKey) nextBilling.stub_api_key = stubKey
+        const model = current.model?.trim()
+        if (model) nextBilling.model = model
+        if (current.request_timeout_seconds) {
+          nextBilling.request_timeout_seconds = current.request_timeout_seconds
+        }
+        if (current.retry_interval_seconds) {
+          nextBilling.retry_interval_seconds = current.retry_interval_seconds
+        }
+        if (nextBilling.enabled) {
+          if (!nextBilling.sub2api_url) {
+            setLocalError('SeedTTS billing requires the sub2api URL')
+            setLoading(false)
+            return
+          }
+          if (!nextBilling.model) {
+            setLocalError('SeedTTS billing requires a billing model alias')
+            setLoading(false)
+            return
+          }
+        }
+        nextTTS.billing = nextBilling
+      }
+      payload.tts = nextTTS
     }
 
     const success = gateway
@@ -609,6 +695,100 @@ export function GatewayForm({ open, onClose, gateway }: GatewayFormProps) {
                         Configure each alias price in sub2api group per-model pricing: billing mode Token,
                         input 0, output $/MTok = CNY/min ÷ FX × 16.6667. The stub returns
                         completion_tokens = usage.duration_ms rounded up to whole seconds.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {isSeedTTS && (
+              <div className="space-y-4 rounded-md border border-blue-500/30 bg-blue-500/5 p-3">
+                <div>
+                  <h3 className="text-sm font-semibold">SeedTTS Adapter</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Forwards Doubao Speech streaming TTS from &lt;mount&gt;/api/v3/text-to-speech/&#123;voice_id&#125;/streaming
+                    to &lt;upstream&gt;/api/v3/text-to-speech/&#123;voice_id&#125;/streaming with X-Api-Key.
+                    Billing stub is mounted at &lt;mount&gt;/stub/api/v3/contents/generations/tasks.
+                  </p>
+                </div>
+
+                <SecretInput
+                  label="Doubao Speech API Key (tts.api_key)"
+                  value={tts.api_key || ''}
+                  onChange={(value) => updateTTS({ api_key: value })}
+                  placeholder="Speech console API Key (sent upstream as X-Api-Key)"
+                  hint="Required. This is the Doubao Speech console API Key, not the Ark key."
+                  required
+                />
+
+                <div className="space-y-3 border-t border-blue-500/20 pt-3">
+                  <Checkbox
+                    label="Enable sub2api billing (Seedance stub)"
+                    checked={Boolean(ttsBilling.enabled)}
+                    onChange={toggleTTSBilling}
+                  />
+                  {ttsBilling.enabled && (
+                    <div className="space-y-3">
+                      <Input
+                        label="sub2api URL"
+                        value={ttsBilling.sub2api_url || ''}
+                        onChange={(e) => updateTTSBilling({ sub2api_url: e.target.value })}
+                        placeholder="http://sub2api:8080"
+                        required
+                      />
+                      <SecretInput
+                        label="Fixed sub2api API Key (optional)"
+                        value={ttsBilling.api_key || ''}
+                        onChange={(value) => updateTTSBilling({ api_key: value })}
+                        placeholder="Leave empty to bill the caller's key"
+                        hint="Leave empty to charge the caller's sub2api key (validated via /v1/usage)."
+                      />
+                      <SecretInput
+                        label="Stub API Key (optional)"
+                        value={ttsBilling.stub_api_key || ''}
+                        onChange={(value) => updateTTSBilling({ stub_api_key: value })}
+                        placeholder="Matches sub2api Seedance account API Key"
+                        hint="Required only if a sub2api Seedance account points at this gateway's stub; if it reuses the SeedAudio stub, leave empty."
+                      />
+                      <Input
+                        label="Billing model alias"
+                        value={ttsBilling.model || ''}
+                        onChange={(e) => updateTTSBilling({ model: e.target.value })}
+                        placeholder="seed-tts-3"
+                        required
+                      />
+                      <div className="grid grid-cols-2 gap-3">
+                        <Input
+                          label="Billing request timeout (s)"
+                          type="number"
+                          min={1}
+                          value={ttsBilling.request_timeout_seconds ?? ''}
+                          onChange={(e) =>
+                            updateTTSBilling({
+                              request_timeout_seconds: parseOptionalPositiveInt(e.target.value),
+                            })
+                          }
+                          placeholder="10"
+                        />
+                        <Input
+                          label="Billing retry interval (s)"
+                          type="number"
+                          min={1}
+                          value={ttsBilling.retry_interval_seconds ?? ''}
+                          onChange={(e) =>
+                            updateTTSBilling({
+                              retry_interval_seconds: parseOptionalPositiveInt(e.target.value),
+                            })
+                          }
+                          placeholder="30"
+                        />
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        SeedTTS bills input text, not duration: the stub returns completion_tokens =
+                        billable characters (Han=2, other characters=1; SSML tags count). Configure the
+                        alias with Token billing, input 0, output $/MTok = CNY per 10,000 chars ÷ FX × 100.
+                        ¥1.5/万字符 at 1元=1美元 = 150 $/MTok before the group multiplier.
                       </p>
                     </div>
                   )}

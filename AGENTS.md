@@ -60,6 +60,7 @@ agentgear/
 | 上下文压缩 | `docs/integration/compression.md` |
 | 视频协议适配（doubao/Ark → orlucky） | `docs/integration/orlucky-video.md` |
 | SeedAudio 代理与 sub2api 计费（stub） | `docs/integration/seedaudio-billing.md` |
+| SeedTTS 3.0 流式语音合成与按字符计费 | `docs/integration/seedtts-billing.md` |
 | GUI 对话框开发 | `docs/gui/dialogs.md` |
 | GUI 组件使用 | `docs/gui/components.md` |
 

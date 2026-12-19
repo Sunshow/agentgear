@@ -97,7 +97,7 @@ func (c *billingClient) settle(ctx context.Context, key string, task *BillingTas
 	if c == nil {
 		return fmt.Errorf("billing client is nil")
 	}
-	if task == nil || task.ID == "" || task.BillingModel == "" || task.DurationMs <= 0 {
+	if task == nil || task.ID == "" || task.BillingModel == "" || task.billingTokens() <= 0 {
 		return fmt.Errorf("billing task is incomplete")
 	}
 	payload := map[string]any{

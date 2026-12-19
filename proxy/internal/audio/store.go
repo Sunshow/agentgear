@@ -29,7 +29,14 @@ type BillingTask struct {
 	DurationMs    int64  `json:"duration_ms"`
 	// BilledDurationMs is DurationMs rounded up to a whole second. The channel
 	// bills any partial second as a full second, so this is what sub2api bills.
-	BilledDurationMs int64  `json:"billed_duration_ms,omitempty"`
+	BilledDurationMs int64 `json:"billed_duration_ms,omitempty"`
+	// BilledTokens is the direct completion_tokens value for tasks billed by
+	// characters instead of duration (SeedTTS). It takes precedence over
+	// BilledDurationMs and DurationMs.
+	BilledTokens int64 `json:"billed_tokens,omitempty"`
+	// GatewayPrefix identifies the adapter instance that owns this task when
+	// multiple audio-family adapters share one store.
+	GatewayPrefix    string `json:"gateway_prefix,omitempty"`
 	CredentialSource string `json:"credential_source"`
 	Status           string `json:"status"`
 	Attempts         int    `json:"attempts"`
@@ -54,10 +61,20 @@ func (t *BillingTask) billingTokens() int64 {
 	if t == nil {
 		return 0
 	}
+	if t.BilledTokens > 0 {
+		return t.BilledTokens
+	}
 	if t.BilledDurationMs > 0 {
 		return t.BilledDurationMs
 	}
 	return billableDurationMs(t.DurationMs)
+}
+
+func taskOwnedBy(task *BillingTask, prefix string) bool {
+	if task == nil {
+		return false
+	}
+	return task.GatewayPrefix == "" || task.GatewayPrefix == prefix
 }
 
 // Store is the bbolt-backed billing task store. The gateway shares one store
