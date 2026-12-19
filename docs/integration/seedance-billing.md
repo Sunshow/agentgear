@@ -27,10 +27,14 @@ Sub2API 原生 Seedance 接口按 `usage.completion_tokens × 模型输出 token
 
 | 客户端模型（官方 ID） | resolution | content 是否含视频 | 计费别名（sub2api model） | 原价 ¥/M token | sub2api `output_price` ($/token) |
 |---|---|---:|---|---:|---:|
-| `doubao-seedance-2-5-flash-261115` | 480p 或 720p | 否（无视） | `seedance-2-5-flash` | 46 | 0.000046 |
-| `doubao-seedance-2-5-flash-261115` | 480p 或 720p | 是（含视） | `seedance-2-5-flash-with-video` | 28 | 0.000028 |
-| `doubao-seedance-2-5-260628` | 480p 或 720p | 否 | `seedance-2-5` | 70 | 0.000070 |
-| `doubao-seedance-2-5-260628` | 480p 或 720p | 是 | `seedance-2-5-with-video` | 42 | 0.000042 |
+| `doubao-seedance-2-5-flash-261115` | 480p | 否（无视） | `seedance-2-5-flash-480p` | 46 | 0.000046 |
+| `doubao-seedance-2-5-flash-261115` | 480p | 是（含视） | `seedance-2-5-flash-480p-with-video` | 28 | 0.000028 |
+| `doubao-seedance-2-5-flash-261115` | 720p | 否 | `seedance-2-5-flash-720p` | 46 | 0.000046 |
+| `doubao-seedance-2-5-flash-261115` | 720p | 是 | `seedance-2-5-flash-720p-with-video` | 28 | 0.000028 |
+| `doubao-seedance-2-5-260628` | 480p | 否 | `seedance-2-5-480p` | 70 | 0.000070 |
+| `doubao-seedance-2-5-260628` | 480p | 是 | `seedance-2-5-480p-with-video` | 42 | 0.000042 |
+| `doubao-seedance-2-5-260628` | 720p | 否 | `seedance-2-5-720p` | 70 | 0.000070 |
+| `doubao-seedance-2-5-260628` | 720p | 是 | `seedance-2-5-720p-with-video` | 42 | 0.000042 |
 | `doubao-seedance-2-5-260628` | 1080p | 否 | `seedance-2-5-1080p` | 77 | 0.000077 |
 | `doubao-seedance-2-5-260628` | 1080p | 是 | `seedance-2-5-1080p-with-video` | 46 | 0.000046 |
 | `doubao-seedance-2-5-260628` | 4k | 否 | `seedance-2-5-4k` | 31 | 0.000031 |
@@ -38,8 +42,13 @@ Sub2API 原生 Seedance 接口按 `usage.completion_tokens × 模型输出 token
 
 说明：
 
-- 2.5 Flash 的 480p / 720p 同价，2.5 的 480p / 720p 也同价，所以这两个分辨率共用一个别名；
-  一共 8 个唯一计费别名、12 条 `(model, resolution, video_input) → alias` 映射。
+- **每个规格一个独立计费别名**：2.5 Flash 4 个（480p/720p × 无视/含视），
+  Seedance 2.5 8 个（480p/720p/1080p/4k × 无视/含视），合计 12 个别名、
+  12 条 `(model, resolution, video_input) → alias` 映射。即使 480p/720p 当前同价，
+  渠道模型定价也分列，便于用量对账和以后分别调价。
+- 2026-12-19 初次接通时曾把同价的 480p/720p 合并为 4 个别名（`seedance-2-5-flash`、
+  `seedance-2-5-flash-with-video`、`seedance-2-5`、`seedance-2-5-with-video`），
+  后按规格拆开；旧别名已从渠道定价和配置移除，仅可能留在历史 usage_log 中。
 - 2.5 的 4k 原价 19/31 低于 1080p 的 46/77，这是截图/火山当前价格表的内容。
 - 最终用户单价 = 上表原价 × sub2api **分组倍率** × 用户/渠道该有的其他政策倍率。
   例如分组倍率 0.9 时，Flash 480p 无视频实际为 `46 × 0.9 = 41.4` ($/M token 口径)。
@@ -134,14 +143,14 @@ gateways:
         request_timeout_seconds: 10
         retry_interval_seconds: 30
         models:
-          - {model: doubao-seedance-2-5-flash-261115, resolution: 480p, video_input: false, billing_model: seedance-2-5-flash}
-          - {model: doubao-seedance-2-5-flash-261115, resolution: 720p, video_input: false, billing_model: seedance-2-5-flash}
-          - {model: doubao-seedance-2-5-flash-261115, resolution: 480p, video_input: true,  billing_model: seedance-2-5-flash-with-video}
-          - {model: doubao-seedance-2-5-flash-261115, resolution: 720p, video_input: true,  billing_model: seedance-2-5-flash-with-video}
-          - {model: doubao-seedance-2-5-260628, resolution: 480p,  video_input: false, billing_model: seedance-2-5}
-          - {model: doubao-seedance-2-5-260628, resolution: 720p,  video_input: false, billing_model: seedance-2-5}
-          - {model: doubao-seedance-2-5-260628, resolution: 480p,  video_input: true,  billing_model: seedance-2-5-with-video}
-          - {model: doubao-seedance-2-5-260628, resolution: 720p,  video_input: true,  billing_model: seedance-2-5-with-video}
+          - {model: doubao-seedance-2-5-flash-261115, resolution: 480p, video_input: false, billing_model: seedance-2-5-flash-480p}
+          - {model: doubao-seedance-2-5-flash-261115, resolution: 480p, video_input: true,  billing_model: seedance-2-5-flash-480p-with-video}
+          - {model: doubao-seedance-2-5-flash-261115, resolution: 720p, video_input: false, billing_model: seedance-2-5-flash-720p}
+          - {model: doubao-seedance-2-5-flash-261115, resolution: 720p, video_input: true,  billing_model: seedance-2-5-flash-720p-with-video}
+          - {model: doubao-seedance-2-5-260628, resolution: 480p,  video_input: false, billing_model: seedance-2-5-480p}
+          - {model: doubao-seedance-2-5-260628, resolution: 480p,  video_input: true,  billing_model: seedance-2-5-480p-with-video}
+          - {model: doubao-seedance-2-5-260628, resolution: 720p,  video_input: false, billing_model: seedance-2-5-720p}
+          - {model: doubao-seedance-2-5-260628, resolution: 720p,  video_input: true,  billing_model: seedance-2-5-720p-with-video}
           - {model: doubao-seedance-2-5-260628, resolution: 1080p, video_input: false, billing_model: seedance-2-5-1080p}
           - {model: doubao-seedance-2-5-260628, resolution: 1080p, video_input: true,  billing_model: seedance-2-5-1080p-with-video}
           - {model: doubao-seedance-2-5-260628, resolution: 4k,    video_input: false, billing_model: seedance-2-5-4k}
@@ -163,14 +172,14 @@ group 80 `doubao-seedance-2-5-flash-261115` 和 group 83 `doubao-seedance-2-5-26
 当前 sg02 只给 group 80 的 `sd25f` Key 发过真实测试；group 83 需要另外创建 API Key。
 
 1. **计费通道**：channel `seedance`（sg02 id 7），`billing_model_source=channel_mapped`，
-   通过 `channel_groups` 关联到 group 80 / 83。`channel_model_pricing` 有 8 条
+   通过 `channel_groups` 关联到 group 80 / 83。`channel_model_pricing` 有 12 条（每规格一条）
    `billing_mode=token`、`input_price=0` 的以上别名单价（原始刊例价）。
    `channels.model_mapping={}`；模型档位由 AgentGear 选择后直接作为 billing model 请求。
 2. **唯一账号**：把原来直连 token.xinhankr 的 Seedance 账号（sg02 id 234）移出 group 80；
    新建 `volc-seedance-billing-stub`（sg02 id 237），复制现有 SeedAudio stub 的凭证并把：
    - `base_url` 改为 `http://agentgear:9000/volc/video/stub`
    - `openai_capabilities` 保持 `["seedance"]`
-   - `credentials.model_mapping` 包含全部 8 个计费别名 → 同名
+   - `credentials.model_mapping` 包含全部 12 个计费别名 → 同名
    - 加入 group 80、83（优先级 1）
    每组只能让这个 stub 账号参与 Seedance 路由；如果保留旧的直连账号在组里，sub2api 可能
    把 billing 请求发给真实上游，导致 `503 No eligible Seedance accounts` 或错误计费。
@@ -279,3 +288,4 @@ go test -race ./...
   `rate_multiplier=1.0`（`38830 × 0.000046 = 1.78618`）。用户分组倍率未调整（1.0）。
 
 > 真实测试会产生上游费用，重复联调前先确认余额和是否需要使用测试 Key。
+> 备注：上节 `usage_logs.id=7679194` 是 12 个别名拆分前的首次联调记录，因此其中 `model` 还是旧的合并别名 `seedance-2-5-flash`；金额与 token 对应关系不受影响。拆规格后的配置/渠道已另按 12 个别名核对一致（未再产生上游费用）。
