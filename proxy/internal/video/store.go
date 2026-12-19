@@ -12,6 +12,7 @@ import (
 )
 
 var taskBucket = []byte("video_tasks")
+var seedanceBillingBucket = []byte("seedance_billing_tasks")
 
 // Task is the adapter's durable view of one public video task. The public id
 // is what the outer new-api stores and sends back; UpstreamID addresses the
@@ -32,6 +33,30 @@ type Task struct {
 	AssetURL     string          `json:"asset_url"`
 	Usage        json.RawMessage `json:"usage,omitempty"`
 	LastSyncedAt int64           `json:"last_synced_at"`
+
+	// Seedance billing fields. Orlucky tasks leave these empty.
+	VideoInput       bool   `json:"video_input,omitempty"`
+	CredentialHash   string `json:"credential_hash,omitempty"`
+	BillingGateway   string `json:"billing_gateway,omitempty"`
+	BillingModel     string `json:"billing_model,omitempty"`
+	BillingTaskID    string `json:"billing_task_id,omitempty"`
+	BillingTokens    int64  `json:"billing_tokens,omitempty"`
+	BillingSettled   bool   `json:"billing_settled,omitempty"`
+	BillingAttempts  int    `json:"billing_attempts,omitempty"`
+	BillingLastError string `json:"billing_last_error,omitempty"`
+	BillingSettledAt int64  `json:"billing_settled_at,omitempty"`
+}
+
+// SeedanceBillingRecord is the webhook-free stub record sub2api polls while
+// settling one completed Seedance generation.
+type SeedanceBillingRecord struct {
+	ID           string `json:"id"`
+	SourceTask   string `json:"source_task"`
+	UpstreamID   string `json:"upstream_id"`
+	ClientModel  string `json:"client_model"`
+	BillingModel string `json:"billing_model"`
+	Tokens       int64  `json:"tokens"`
+	CreatedAt    int64  `json:"created_at"`
 }
 
 func (t *Task) terminal() bool {
@@ -63,7 +88,10 @@ func OpenStore(path string, ttl time.Duration) (*Store, error) {
 		return nil, fmt.Errorf("open video store: %w", err)
 	}
 	if err := db.Update(func(tx *bolt.Tx) error {
-		_, err := tx.CreateBucketIfNotExists(taskBucket)
+		if _, err := tx.CreateBucketIfNotExists(taskBucket); err != nil {
+			return err
+		}
+		_, err := tx.CreateBucketIfNotExists(seedanceBillingBucket)
 		return err
 	}); err != nil {
 		_ = db.Close()
@@ -178,4 +206,65 @@ func (s *Store) sweep() {
 		}
 		return nil
 	})
+}
+
+// PutSeedanceBillingRecord stores the minimal view the local Seedance billing
+// stubs report to sub2api. Retrying settlement overwrites the same record.
+func (s *Store) PutSeedanceBillingRecord(record *SeedanceBillingRecord) error {
+	if record == nil || record.ID == "" {
+		return fmt.Errorf("seedance billing record id is required")
+	}
+	payload, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	return s.db.Update(func(tx *bolt.Tx) error {
+		return tx.Bucket(seedanceBillingBucket).Put([]byte(record.ID), payload)
+	})
+}
+
+// GetSeedanceBillingRecord loads a billing stub record by its deterministic id.
+func (s *Store) GetSeedanceBillingRecord(id string) (*SeedanceBillingRecord, bool, error) {
+	if id == "" {
+		return nil, false, nil
+	}
+	var payload []byte
+	err := s.db.View(func(tx *bolt.Tx) error {
+		value := tx.Bucket(seedanceBillingBucket).Get([]byte(id))
+		if value == nil {
+			return nil
+		}
+		payload = append(payload, value...)
+		return nil
+	})
+	if err != nil || payload == nil {
+		return nil, false, err
+	}
+	var record SeedanceBillingRecord
+	if err := json.Unmarshal(payload, &record); err != nil {
+		return nil, false, err
+	}
+	return &record, true, nil
+}
+
+// ListPendingSeedanceBilling returns completed Seedance tasks whose usage has
+// not been settled in sub2api. Callers filter by BillingGateway when adapters
+// share this store.
+func (s *Store) ListPendingSeedanceBilling() ([]*Task, error) {
+	var tasks []*Task
+	err := s.db.View(func(tx *bolt.Tx) error {
+		return tx.Bucket(taskBucket).ForEach(func(_, value []byte) error {
+			var task Task
+			if err := json.Unmarshal(value, &task); err != nil {
+				return nil
+			}
+			if task.BillingTaskID != "" && task.BillingModel != "" &&
+				task.BillingTokens > 0 && !task.BillingSettled {
+				copied := task
+				tasks = append(tasks, &copied)
+			}
+			return nil
+		})
+	})
+	return tasks, err
 }

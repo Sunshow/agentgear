@@ -1,0 +1,281 @@
+# Seedance 2.5 / 2.5 Flash：AgentGear 原生网关 + sub2api 计费别名
+
+> 状态（2026-12-19）：AgentGear `protocol: seedance` 已实现；sg02（`media.wududu.com`）已接入
+> `doubao-seedance-2-5-flash-261115` 并完成一次真实任务计费验证。
+> 客户端仍传官方模型 ID、`resolution` 和 `content`；计费别名由 AgentGear 内部选取，
+> **分组倍率仍由 sub2api 分组统一相乘**。
+
+## 1. 为什么需要 AgentGear
+
+Sub2API 原生 Seedance 接口按 `usage.completion_tokens × 模型输出 token 单价` 计费，
+同一个模型名只有一档价格；但 Ark 的 Seedance 价格同时取决于：
+
+- 输出分辨率：480p / 720p / 1080p / 4k；
+- 输入内容里是否包含视频（`content[].type == "video_url"`，即“含视”）；
+- 模型本身：2.5 Flash 只支持 480p / 720p，2.5 支持 4 档分辨率。
+
+如果只给 sub2api 直连 Seedance 账号配一个模型价，无法按以上档位自动计价。
+本方案由 AgentGear 在请求侧识别档位，生成一个**计费模型别名**，再调用 sub2api
+原生 Seedance 计费通道；真实上游生成仍由 AgentGear 转发，sub2api 只负责扣费。
+客户端不需要改模型名。
+
+## 2. 价格与计费别名（2026-12-19 截图原价）
+
+“原价”是截图中的火山引擎刊例价；截图红字 7 折价**没有**写进渠道定价。
+使用 `1 元 = 1 美元` 的口径（与仓库现有 SeedAudio / SeedTTS sub2api 配置一致），
+`channel_model_pricing.output_price` 直接按 `$/M token × 10^-6` 填写：
+
+| 客户端模型（官方 ID） | resolution | content 是否含视频 | 计费别名（sub2api model） | 原价 ¥/M token | sub2api `output_price` ($/token) |
+|---|---|---:|---|---:|---:|
+| `doubao-seedance-2-5-flash-261115` | 480p 或 720p | 否（无视） | `seedance-2-5-flash` | 46 | 0.000046 |
+| `doubao-seedance-2-5-flash-261115` | 480p 或 720p | 是（含视） | `seedance-2-5-flash-with-video` | 28 | 0.000028 |
+| `doubao-seedance-2-5-260628` | 480p 或 720p | 否 | `seedance-2-5` | 70 | 0.000070 |
+| `doubao-seedance-2-5-260628` | 480p 或 720p | 是 | `seedance-2-5-with-video` | 42 | 0.000042 |
+| `doubao-seedance-2-5-260628` | 1080p | 否 | `seedance-2-5-1080p` | 77 | 0.000077 |
+| `doubao-seedance-2-5-260628` | 1080p | 是 | `seedance-2-5-1080p-with-video` | 46 | 0.000046 |
+| `doubao-seedance-2-5-260628` | 4k | 否 | `seedance-2-5-4k` | 31 | 0.000031 |
+| `doubao-seedance-2-5-260628` | 4k | 是 | `seedance-2-5-4k-with-video` | 19 | 0.000019 |
+
+说明：
+
+- 2.5 Flash 的 480p / 720p 同价，2.5 的 480p / 720p 也同价，所以这两个分辨率共用一个别名；
+  一共 8 个唯一计费别名、12 条 `(model, resolution, video_input) → alias` 映射。
+- 2.5 的 4k 原价 19/31 低于 1080p 的 46/77，这是截图/火山当前价格表的内容。
+- 最终用户单价 = 上表原价 × sub2api **分组倍率** × 用户/渠道该有的其他政策倍率。
+  例如分组倍率 0.9 时，Flash 480p 无视频实际为 `46 × 0.9 = 41.4` ($/M token 口径)。
+- `input_price` 填 0；Seedance 只按返回的 `completion_tokens` 计费，输出价即全部费用。
+- 价格变化时只需改 sub2api 的别名单价；若新增分辨率/模型，在 AgentGear 的
+  `video.billing.models` 增加映射即可，不用改代码。
+
+## 3. 请求识别规则
+
+AgentGear 在 **POST 创建任务** 时解析以下信息并持久化到任务记录：
+
+- `model`：客户端传的官方模型 ID（精确匹配 `video.billing.models[].model`；忽略首尾空格）；
+- `resolution`：小写化，缺省按 Ark 默认的 `720p`（`1080P`、`4K` 也会归一化）；
+- 是否含视频：`content` 中任一项的 `type` 包含 `video` 或出现 `video_url` 对象；
+  注意 **参考图片/音频不算“含视”**，只有视频输入算；
+- 未匹配到任何档位时，AgentGear 在向上游创建任务**之前**返回
+  `400 model_not_supported`，不会生成无法计费的视频任务。
+
+只识别 body 里的 `resolution`；若客户端使用 Ark 文本命令参数（例如 `--rs 1080p`）而
+body 未写 `resolution`，会按默认 720p 计费。使用本网关时请让客户端通过 body 的
+`resolution` 字段传分辨率（推荐的官方方式）。
+
+## 4. 完整链路
+
+```text
+客户端（Authorization: Bearer <sub2api 用户 Key>）
+  │ POST /api/v3/contents/generations/tasks {官方 model, resolution, content, ...}
+  ▼
+media 域名 Nginx（仅转发公开任务路径，绝不暴露 /stub）
+  │ rewrite /api/v3/... -> /volc/video/api/v3/...
+  ▼
+AgentGear protocol: seedance
+  ├─ 校验 sub2api 用户 Key（GET /v1/usage）
+  ├─ 根据 model + resolution + 含视 选择计费别名
+  ├─ 用 video.api_key 向上游 Ark 兼容服务 POST 创建任务
+  ├─ bbolt 保存 task: 上游 id、客户端模型、alias、凭据哈希、billing task id
+  ▼
+客户端轮询 GET /api/v3/contents/generations/tasks/{id}
+  ▼
+AgentGear 用 video.api_key 向上游 GET
+  ├─ status=succeeded 且有正 usage.completion_tokens
+  ├─ 写 SeedanceBillingRecord（id 为 sd_sha256(prefix + upstream id) 的 160 bit 派生）
+  ├─ POST {sub2api}/api/v3/contents/generations/tasks   model=计费别名
+  │      └─ sub2api 选择 Seedance 计费 stub 账号 → 回调
+  │         AgentGear POST /volc/video/stub/api/v3/contents/generations/tasks
+  │         → 返回 stub id
+  ├─ GET {sub2api}/api/v3/contents/generations/tasks/{stub id}
+  │      └─ sub2api 回调 stub GET → 返回 succeeded + 真实 completion_tokens
+  │         → sub2api 按 alias 的 output token 单价记账一次
+  └─ 把上游原始状态响应返回客户端
+```
+
+要点：
+
+- 创建上游任务前会先做 sub2api 用户 Key 预检（`/v1/usage`）；失败不消耗上游额度。
+- 只有客户端**轮询到 `succeeded`** 时才记账；上游 `failed`、运行中不计费。
+- `usage.completion_tokens` 是上游真实返回值（同时包含参考视频与输出视频的 token），
+  AgentGear **不会**按秒数或分辨率估算/伪造 token。
+- 计费使用 sub2api 原生 Seedance 任务通道和该通道的幂等去重，任务 id 确定性生成，
+  对同一任务重试 create+get 不会重复扣费。
+- 扣费失败不会丢掉已成功生成的视频结果；任务记录保留 `BillingLastError` /
+  `BillingAttempts`，后台每 `retry_interval_seconds`（默认 30s）重试；客户端再次轮询
+  成功状态也会立即重试。
+- **请求来源的 Key 只在内存保存用于重试**：AgentGear 重启后尚未结算的任务不会自动
+  后台重试；只要客户端再轮询一次 `GET .../tasks/{id}`（带同一个 sub2api Key），就会
+  恢复结算。固定 `billing.api_key` 模式则可重启后独立重试（多用户场景不建议）。
+- 任务 GET/DELETE 要求同一个入站 Key（只存 SHA-256 哈希用于比对，不存原文）；
+  别人拿到 task id 也无法读取或删除。上游错误和删除请求直接透传；删除不退款。
+- `/stub/**` 只供 sub2api 内部 stub 账号使用，media 域名的 Nginx 配置不会转发它。
+
+## 5. AgentGear 配置
+
+`protocol: seedance` 挂在哪个 path 由部署决定；下面使用 `/volc/video`。
+
+```yaml
+gateways:
+  - name: volc-seedance
+    path: /volc/video
+    upstream: https://token.xinhankr.com/api/v3   # 任意 Ark 兼容 base
+    type: ""
+    protocol: seedance
+    timeout: 300
+    enabled: true
+    video:
+      api_key: "<上游 Ark / token.xinhankr API Key>"
+      billing:
+        enabled: true
+        sub2api_url: "http://sub2api:8080"
+        # 多用户：留空，用客户端请求里的 sub2api 用户 Key；单测/管理员固定 Key 才填。
+        # api_key: ""
+        stub_api_key: "<sub2api Seedance 计费 stub 账号的 api_key>"
+        request_timeout_seconds: 10
+        retry_interval_seconds: 30
+        models:
+          - {model: doubao-seedance-2-5-flash-261115, resolution: 480p, video_input: false, billing_model: seedance-2-5-flash}
+          - {model: doubao-seedance-2-5-flash-261115, resolution: 720p, video_input: false, billing_model: seedance-2-5-flash}
+          - {model: doubao-seedance-2-5-flash-261115, resolution: 480p, video_input: true,  billing_model: seedance-2-5-flash-with-video}
+          - {model: doubao-seedance-2-5-flash-261115, resolution: 720p, video_input: true,  billing_model: seedance-2-5-flash-with-video}
+          - {model: doubao-seedance-2-5-260628, resolution: 480p,  video_input: false, billing_model: seedance-2-5}
+          - {model: doubao-seedance-2-5-260628, resolution: 720p,  video_input: false, billing_model: seedance-2-5}
+          - {model: doubao-seedance-2-5-260628, resolution: 480p,  video_input: true,  billing_model: seedance-2-5-with-video}
+          - {model: doubao-seedance-2-5-260628, resolution: 720p,  video_input: true,  billing_model: seedance-2-5-with-video}
+          - {model: doubao-seedance-2-5-260628, resolution: 1080p, video_input: false, billing_model: seedance-2-5-1080p}
+          - {model: doubao-seedance-2-5-260628, resolution: 1080p, video_input: true,  billing_model: seedance-2-5-1080p-with-video}
+          - {model: doubao-seedance-2-5-260628, resolution: 4k,    video_input: false, billing_model: seedance-2-5-4k}
+          - {model: doubao-seedance-2-5-260628, resolution: 4k,    video_input: true,  billing_model: seedance-2-5-4k-with-video}
+```
+
+- `upstream` 可填 origin、`/api/v3`、`/v3` 或完整 `…/contents/generations/tasks`；
+  网关内部归一化后使用 `/contents/generations/tasks`。
+- `video.api_key` 只用于向上游发请求；入站请求的 Authorization 是 sub2api 用户 Key。
+- `video.models` 仍是可选的客户端模型 → 上游模型映射；Seedance 原生模型默认原样转发。
+- `video.billing.models` 是映射清单（顶层 `video.billing.enabled=false` 时不启用计费/stub）。
+- 该协议复用 `video.store_path`，bbolt 里另有一个 `seedance_billing_tasks` bucket 保存
+  stub 计费记录；不会和 orlucky 任务冲突。
+
+## 6. sub2api 侧配置（sg02 当前做法）
+
+group 80 `doubao-seedance-2-5-flash-261115` 和 group 83 `doubao-seedance-2-5-260628`
+创建时为 `platform=openai`、`allow_image_generation=true`、倍率 1.0（倍率由分组设置另行调整）。
+当前 sg02 只给 group 80 的 `sd25f` Key 发过真实测试；group 83 需要另外创建 API Key。
+
+1. **计费通道**：channel `seedance`（sg02 id 7），`billing_model_source=channel_mapped`，
+   通过 `channel_groups` 关联到 group 80 / 83。`channel_model_pricing` 有 8 条
+   `billing_mode=token`、`input_price=0` 的以上别名单价（原始刊例价）。
+   `channels.model_mapping={}`；模型档位由 AgentGear 选择后直接作为 billing model 请求。
+2. **唯一账号**：把原来直连 token.xinhankr 的 Seedance 账号（sg02 id 234）移出 group 80；
+   新建 `volc-seedance-billing-stub`（sg02 id 237），复制现有 SeedAudio stub 的凭证并把：
+   - `base_url` 改为 `http://agentgear:9000/volc/video/stub`
+   - `openai_capabilities` 保持 `["seedance"]`
+   - `credentials.model_mapping` 包含全部 8 个计费别名 → 同名
+   - 加入 group 80、83（优先级 1）
+   每组只能让这个 stub 账号参与 Seedance 路由；如果保留旧的直连账号在组里，sub2api 可能
+   把 billing 请求发给真实上游，导致 `503 No eligible Seedance accounts` 或错误计费。
+3. **渠道缓存**：通过 SQL 直接改 scheduler 快照涉及的表后，插入
+   `INSERT INTO scheduler_outbox (event_type) VALUES ('full_rebuild');` 让 sub2api
+   重建账号调度快照；如果 channel / channel model pricing 也有缓存，等待缓存失效或按
+   运维习惯滚动重启 sub2api。sg02 实测插 outbox 后 30 秒内 AgentGear 重试成功。
+4. stub 的 `credentials.api_key` 与 AgentGear `video.billing.stub_api_key` 一致；
+   不要泄露出站。AgentGear 的 stub 路由只在容器内网 `agentgear:9000` 可见。
+
+> 如果只用 sub2api 直连账号且不插入 AgentGear，则只能按模型配一档价；要分档就得让
+> 客户端自己选不同模型别名。本方案的目的正是让客户端保持官方模型 ID 不变。
+
+## 7. media Nginx（sg02 `media.wududu.com`）
+
+在 443 server 的 `location / { return 404; }` 之前加入（媒体域名只开放公开任务路径）：
+
+```nginx
+location ^~ /api/v3/contents/generations/tasks {
+    rewrite ^/api/v3/(.*)$ /volc/video/api/v3/$1 break;
+    proxy_pass http://agentgear_media;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Authorization $http_authorization;
+    proxy_set_header X-Api-Key $http_x_api_key;
+    proxy_set_header Content-Type $content_type;
+
+    proxy_buffering off;
+    proxy_request_buffering off;
+    proxy_read_timeout 600s;
+    proxy_send_timeout 600s;
+    proxy_connect_timeout 30s;
+}
+```
+
+- 既有 `location = /api/v3/contents/generations`（SeedAudio 同步生成）是精确匹配，不会
+  与 tasks 前缀冲突。
+- sg02 的 host nginx 是旧版 1.18，实际对外是 `nginx-edge` 容器（1.30）；校验/重载要进
+  容器执行：`docker exec nginx-edge nginx -t && docker exec nginx-edge nginx -s reload`。
+  不要在 sg02 执行宿主 `nginx -t`（会被已有 `http2` 指令误报）。
+- `stub`、`/volc/*` 等路径仍落到 `location /` 返回 404。
+
+## 8. 客户端示例
+
+```bash
+# 创建任务（模型、分辨率、content 用 Ark 原生格式；Key 是 sub2api 用户 Key）
+curl -sS https://media.wududu.com/api/v3/contents/generations/tasks \
+  -H "Authorization: Bearer $SUB2API_USER_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "doubao-seedance-2-5-flash-261115",
+    "content": [{"type": "text", "text": "一只橘猫在草地上慢慢走"}],
+    "resolution": "480p",
+    "duration": 4,
+    "ratio": "16:9",
+    "watermark": false
+  }'
+# → {"id":"cgt-..."}
+
+# 轮询到 succeeded；必要时把上面的 Key 一起带上（同一 Key）
+curl -sS https://media.wududu.com/api/v3/contents/generations/tasks/cgt-... \
+  -H "Authorization: Bearer $SUB2API_USER_KEY"
+```
+
+含视频输入时，在 `content` 加一项（参考视频是输入素材，不是输出产物）：
+
+```json
+{"type":"video_url","video_url":{"url":"https://example.com/reference.mp4"}}
+```
+
+## 9. 验证与排障
+
+AgentGear 单测（不产生上游费用）：
+
+```bash
+cd proxy
+go test ./internal/video -run Seedance -count=1
+go test ./internal/config -count=1
+go test -race ./...
+```
+
+日志关键字（`docker logs agentgear`）：
+
+- `seedance task created`：含 task_id、客户端 model、resolution、video_input、billing_model；
+- `seedance billing credential rejected` / `seedance billing preflight failed`：入站 Key
+  未通过 sub2api 预检；未创建上游任务；
+- `seedance billing settlement failed`：billing create/get 某次失败，含 attempt 与
+  `BillingLastError`；后台会重试；
+- `seedance billing settled`：sub2api 已按 alias 记账完成。
+
+2026-12-19 在 sg02 的一次真实验证：
+
+- 请求：Flash 2.5 官方模型，480p、4 秒、无视频输入，通过
+  `https://media.wududu.com/api/v3/contents/generations/tasks` 创建；
+- 上游任务 `cgt-20261219043242-5af42` 在轮询到 `succeeded` 时返回
+  `usage.completion_tokens = 38830`（AgentGear 原样使用该值计费）；
+- 初次计费因 sub2api 账号池快照未刷新返回 `503 No eligible Seedance accounts`；
+  插入 `full_rebuild` 后 AgentGear 自动重试第 3 次成功；
+- sub2api `usage_logs.id=7679194`：`model=seedance-2-5-flash`、`account_id=237`、
+  `group_id=80`、`api_key_id=821`、`output_tokens=38830`、`actual_cost=1.78618`、
+  `rate_multiplier=1.0`（`38830 × 0.000046 = 1.78618`）。用户分组倍率未调整（1.0）。
+
+> 真实测试会产生上游费用，重复联调前先确认余额和是否需要使用测试 Key。

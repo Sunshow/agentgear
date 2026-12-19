@@ -153,6 +153,41 @@ gateways:
   #       request_timeout_seconds: 10
   #       retry_interval_seconds: 30
 
+  # Seedance native async video gateway with Sub2API token billing aliases.
+  # The public request keeps the official model id; AgentGear maps
+  # (model, resolution, video input) to a billing alias attached to a price.
+  # See docs/integration/seedance-billing.md.
+  # - name: volc-seedance
+  #   path: /volc/video
+  #   upstream: https://token.xinhankr.com/api/v3
+  #   protocol: seedance
+  #   timeout: 300
+  #   enabled: true
+  #   video:
+  #     api_key: "your-ark-compatible-upstream-api-key"
+  #     billing:
+  #       enabled: true
+  #       sub2api_url: "http://sub2api:8080"
+  #       # Empty bills with the caller's sub2api API key after /v1/usage check.
+  #       api_key: ""
+  #       # Matches the dedicated Sub2API Seedance billing-stub account key.
+  #       stub_api_key: "your-sub2api-billing-stub-key"
+  #       request_timeout_seconds: 10
+  #       retry_interval_seconds: 30
+  #       models:
+  #         - {model: doubao-seedance-2-5-flash-261115, resolution: 480p, video_input: false, billing_model: seedance-2-5-flash}
+  #         - {model: doubao-seedance-2-5-flash-261115, resolution: 720p, video_input: false, billing_model: seedance-2-5-flash}
+  #         - {model: doubao-seedance-2-5-flash-261115, resolution: 480p, video_input: true,  billing_model: seedance-2-5-flash-with-video}
+  #         - {model: doubao-seedance-2-5-flash-261115, resolution: 720p, video_input: true,  billing_model: seedance-2-5-flash-with-video}
+  #         - {model: doubao-seedance-2-5-260628, resolution: 480p,  video_input: false, billing_model: seedance-2-5}
+  #         - {model: doubao-seedance-2-5-260628, resolution: 720p,  video_input: false, billing_model: seedance-2-5}
+  #         - {model: doubao-seedance-2-5-260628, resolution: 480p,  video_input: true,  billing_model: seedance-2-5-with-video}
+  #         - {model: doubao-seedance-2-5-260628, resolution: 720p,  video_input: true,  billing_model: seedance-2-5-with-video}
+  #         - {model: doubao-seedance-2-5-260628, resolution: 1080p, video_input: false, billing_model: seedance-2-5-1080p}
+  #         - {model: doubao-seedance-2-5-260628, resolution: 1080p, video_input: true,  billing_model: seedance-2-5-1080p-with-video}
+  #         - {model: doubao-seedance-2-5-260628, resolution: 4k,    video_input: false, billing_model: seedance-2-5-4k}
+  #         - {model: doubao-seedance-2-5-260628, resolution: 4k,    video_input: true,  billing_model: seedance-2-5-4k-with-video}
+
   # Alibaba Bailian protocol slot. The config shape is ready; the ali adapter
   # still needs its mapper before it can be enabled.
   # - name: orlucky-ali
@@ -205,7 +240,7 @@ routing:
 # proxy. Each adapter gets its own path/upstream/protocol; all adapters share
 # these settings.
 #
-# Supported protocols: doubao (implemented); ali (reserved, not implemented).
+# Supported protocols: doubao, seedance; ali (reserved, not implemented).
 video:
   store_path: "./data/video_tasks.db"
   task_ttl_hours: 72

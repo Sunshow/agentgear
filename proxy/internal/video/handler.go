@@ -46,6 +46,8 @@ type Config struct {
 	QueryTimeout  time.Duration
 	CacheTTL      time.Duration
 	Models        map[string]string
+	// Billing is used only by the Seedance protocol; nil disables it.
+	Billing *SeedanceBillingConfig
 }
 
 // Handler serves the subset of the doubao/Ark task protocol that a New API
@@ -77,6 +79,8 @@ func NewAdapter(cfg Config, logger *zap.Logger) (Adapter, error) {
 	switch cfg.Protocol {
 	case "", "doubao":
 		return newDoubaoHandler(cfg, logger)
+	case SeedanceProtocol:
+		return newSeedanceHandler(cfg, logger)
 	default:
 		return nil, fmt.Errorf("video protocol %q is not implemented", cfg.Protocol)
 	}

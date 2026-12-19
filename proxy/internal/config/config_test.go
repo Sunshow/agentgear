@@ -100,6 +100,51 @@ gateways:
 	}
 }
 
+func TestLoadSeedanceBillingGateway(t *testing.T) {
+	path := writeConfig(t, `
+gateways:
+  - name: volc-seedance
+    path: /volc/video
+    upstream: https://token.xinhankr.com/api/v3
+    protocol: seedance
+    enabled: true
+    video:
+      api_key: ark-key
+      billing:
+        enabled: true
+        sub2api_url: http://sub2api:8080
+        stub_api_key: stub-secret
+        request_timeout_seconds: 7
+        retry_interval_seconds: 15
+        models:
+          - model: doubao-seedance-2-5-flash-261115
+            resolution: 480p
+            video_input: false
+            billing_model: seedance-2-5-flash
+          - model: doubao-seedance-2-5-flash-261115
+            resolution: 720p
+            video_input: true
+            billing_model: seedance-2-5-flash-video
+`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	video := cfg.Gateways[0].Video
+	if video == nil || video.Billing == nil || !video.Billing.Enabled {
+		t.Fatalf("video billing = %#v", video)
+	}
+	billing := video.Billing
+	if billing.Sub2APIURL != "http://sub2api:8080" || billing.StubAPIKey != "stub-secret" ||
+		billing.RequestTimeoutSeconds != 7 || billing.RetryIntervalSeconds != 15 || len(billing.Models) != 2 {
+		t.Fatalf("seedance billing = %#v", billing)
+	}
+	if billing.Models[0].VideoInput || billing.Models[0].BillingModel != "seedance-2-5-flash" ||
+		!billing.Models[1].VideoInput || billing.Models[1].Resolution != "720p" {
+		t.Fatalf("seedance tiers = %#v", billing.Models)
+	}
+}
+
 func TestLoadAudioDefaultsAndGateway(t *testing.T) {
 	path := writeConfig(t, `
 gateways:

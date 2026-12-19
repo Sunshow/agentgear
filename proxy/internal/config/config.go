@@ -79,6 +79,36 @@ type VideoGatewayConfig struct {
 	APIKey        string            `mapstructure:"api_key" json:"api_key" yaml:"api_key"`
 	PublicBaseURL string            `mapstructure:"public_base_url" json:"public_base_url" yaml:"public_base_url"`
 	Models        map[string]string `mapstructure:"models" json:"models" yaml:"models"`
+	// Billing enables token-based settlement through sub2api for the
+	// Seedance protocol. Other video protocols ignore it.
+	Billing *SeedanceBillingConfig `mapstructure:"billing" json:"billing,omitempty" yaml:"billing,omitempty"`
+}
+
+// SeedanceBillingConfig maps a Seedance request to the sub2api model alias
+// whose output token price matches the request's resolution and input type.
+type SeedanceBillingConfig struct {
+	Enabled bool `mapstructure:"enabled" json:"enabled" yaml:"enabled"`
+	// Sub2APIURL is the Sub2API base URL, e.g. http://sub2api:8080.
+	Sub2APIURL string `mapstructure:"sub2api_url" json:"sub2api_url" yaml:"sub2api_url"`
+	// APIKey is an optional fixed sub2api key. When empty, the caller's key is
+	// validated and used for settlement.
+	APIKey string `mapstructure:"api_key" json:"api_key,omitempty" yaml:"api_key,omitempty"`
+	// StubAPIKey is the API key configured on the sub2api Seedance billing
+	// stub account. Empty accepts any non-empty bearer on the stub routes.
+	StubAPIKey            string `mapstructure:"stub_api_key" json:"stub_api_key,omitempty" yaml:"stub_api_key,omitempty"`
+	RequestTimeoutSeconds int    `mapstructure:"request_timeout_seconds" json:"request_timeout_seconds,omitempty" yaml:"request_timeout_seconds,omitempty"`
+	RetryIntervalSeconds  int    `mapstructure:"retry_interval_seconds" json:"retry_interval_seconds,omitempty" yaml:"retry_interval_seconds,omitempty"`
+	// Models maps (client model, resolution, video_input) to a sub2api model
+	// alias configured with that tier's output token price.
+	Models []SeedanceBillingTier `mapstructure:"models" json:"models" yaml:"models"`
+}
+
+// SeedanceBillingTier is one tuple that selects a billing model alias.
+type SeedanceBillingTier struct {
+	Model        string `mapstructure:"model" json:"model" yaml:"model"`
+	Resolution   string `mapstructure:"resolution" json:"resolution" yaml:"resolution"`
+	VideoInput   bool   `mapstructure:"video_input" json:"video_input" yaml:"video_input"`
+	BillingModel string `mapstructure:"billing_model" json:"billing_model" yaml:"billing_model"`
 }
 
 // VideoConfig holds the settings shared by every video protocol gateway.

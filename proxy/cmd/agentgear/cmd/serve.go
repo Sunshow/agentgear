@@ -290,7 +290,10 @@ func runServe(cmd *cobra.Command, args []string) {
 				}
 				apiKey := cfg.Video.APIKey
 				publicBaseURL := cfg.Video.PublicBaseURL
-				var models map[string]string
+				var (
+					models  map[string]string
+					billing *video.SeedanceBillingConfig
+				)
 				if gw.Video != nil {
 					if gw.Video.APIKey != "" {
 						apiKey = gw.Video.APIKey
@@ -299,6 +302,25 @@ func runServe(cmd *cobra.Command, args []string) {
 						publicBaseURL = gw.Video.PublicBaseURL
 					}
 					models = gw.Video.Models
+					if b := gw.Video.Billing; b != nil && b.Enabled {
+						tiers := make([]video.SeedanceBillingTier, 0, len(b.Models))
+						for _, tier := range b.Models {
+							tiers = append(tiers, video.SeedanceBillingTier{
+								Model:        tier.Model,
+								Resolution:   tier.Resolution,
+								VideoInput:   tier.VideoInput,
+								BillingModel: tier.BillingModel,
+							})
+						}
+						billing = &video.SeedanceBillingConfig{
+							Sub2APIURL:     b.Sub2APIURL,
+							APIKey:         b.APIKey,
+							StubAPIKey:     b.StubAPIKey,
+							RequestTimeout: time.Duration(b.RequestTimeoutSeconds) * time.Second,
+							RetryInterval:  time.Duration(b.RetryIntervalSeconds) * time.Second,
+							Models:         tiers,
+						}
+					}
 				}
 				createTimeout := time.Duration(cfg.Video.CreateTimeoutSeconds) * time.Second
 				if gw.Timeout > 0 {
@@ -317,6 +339,7 @@ func runServe(cmd *cobra.Command, args []string) {
 					QueryTimeout:  time.Duration(cfg.Video.QueryTimeoutSeconds) * time.Second,
 					CacheTTL:      time.Duration(cfg.Video.CacheTTLMs) * time.Millisecond,
 					Models:        models,
+					Billing:       billing,
 				}, businessLogger.Logger)
 				if err != nil {
 					return 0, fmt.Errorf("failed to start video gateway %s: %w", gw.Name, err)

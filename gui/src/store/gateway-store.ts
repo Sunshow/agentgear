@@ -19,11 +19,29 @@ export interface GatewayConfig {
     api_key?: string
     public_base_url?: string
     models?: Record<string, string>
+    billing?: SeedanceBillingConfig
   }
   audio?: AudioGatewayConfig
   tts?: TTSGatewayConfig
   timeout: number
   enabled: boolean
+}
+
+export interface SeedanceBillingTier {
+  model: string
+  resolution: string
+  video_input: boolean
+  billing_model: string
+}
+
+export interface SeedanceBillingConfig {
+  enabled?: boolean
+  sub2api_url?: string
+  api_key?: string
+  stub_api_key?: string
+  request_timeout_seconds?: number
+  retry_interval_seconds?: number
+  models?: SeedanceBillingTier[]
 }
 
 export interface AudioGatewayConfig {
