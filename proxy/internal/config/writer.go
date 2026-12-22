@@ -36,6 +36,7 @@ const (
 	updateTypeRoutingUpdate    updateType = "routing_update"
 	updateTypeRoutingDelete    updateType = "routing_delete"
 	updateTypeAuthUpdate       updateType = "auth_update"
+	updateTypeS3Update         updateType = "s3_update"
 )
 
 type configUpdate struct {
@@ -127,6 +128,9 @@ func (w *ConfigWriter) processUpdates() {
 		case updateTypeAuthUpdate:
 			authCfg := update.data.(AuthConfig)
 			err = w.updateAuthConfig(authCfg)
+		case updateTypeS3Update:
+			s3Cfg := update.data.(S3Config)
+			err = w.updateS3Config(s3Cfg)
 		}
 		if err == nil {
 			err = w.saveToFile()
@@ -523,5 +527,24 @@ func (w *ConfigWriter) GetAuthConfig() AuthConfig {
 		cp.Enabled = &en
 	}
 	return cp
+}
+
+func (w *ConfigWriter) updateS3Config(s3Cfg S3Config) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.current.S3 = s3Cfg
+	return nil
+}
+
+func (w *ConfigWriter) UpdateS3Config(s3Cfg S3Config) error {
+	done := make(chan error, 1)
+	w.updateCh <- configUpdate{updateType: updateTypeS3Update, data: s3Cfg, done: done}
+	return <-done
+}
+
+func (w *ConfigWriter) GetS3Config() S3Config {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.current.S3
 }
 

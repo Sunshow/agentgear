@@ -1,7 +1,10 @@
 package video
 
 import (
+	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/sunshow/agentgear/proxy/internal/storage"
 	"go.uber.org/zap"
 )
 
@@ -409,6 +413,131 @@ func TestReplaceSeedanceModel(t *testing.T) {
 	}
 	if payload["model"] != "b" || payload["resolution"] != "720p" {
 		t.Fatalf("rewritten = %s", got)
+	}
+}
+
+type seedanceFakeObjectStorage struct {
+	mu    sync.Mutex
+	calls int
+	keys  []string
+	err   error
+}
+
+func (f *seedanceFakeObjectStorage) Save(_ context.Context, key, _ string, _ []byte) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return "", f.err
+	}
+	f.calls++
+	f.keys = append(f.keys, key)
+	return "https://cdn.seedance.test/" + key, nil
+}
+
+func TestSeedanceOffloadsBase64ImagesToS3(t *testing.T) {
+	upstream := &seedanceTestUpstream{t: t, status: "running"}
+	upstreamServer := httptest.NewServer(http.HandlerFunc(upstream.handler))
+	defer upstreamServer.Close()
+	sub2api := &seedanceTestSub2API{t: t}
+	sub2apiServer := httptest.NewServer(http.HandlerFunc(sub2api.handler))
+	defer sub2apiServer.Close()
+
+	fakeS3 := &seedanceFakeObjectStorage{}
+	cfg := seedanceTestConfig(upstreamServer.URL, sub2apiServer.URL)
+	cfg.ImageUploader = storage.NewImageUploader(fakeS3, "seedance/images", 0)
+	_, server := newSeedanceTestServer(t, cfg)
+
+	pngPayload := []byte("\x89PNG\r\n\x1a\nseedance-frame-1")
+	dataURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngPayload)
+
+	reqBody := fmt.Sprintf(`{
+		"model": "doubao-seedance-2-5-260628",
+		"resolution": "720p",
+		"return_last_frame": true,
+		"content": [
+			{"type": "text", "text": "camera pans right"},
+			{"type": "image_url", "image_url": {"url": %q}, "role": "first_frame"},
+			{"type": "image_url", "image_url": {"url": %q}, "role": "last_frame"},
+			{"type": "image_url", "image_url": {"url": "https://example.com/ref.jpg"}, "role": "reference_image"}
+		]
+	}`, dataURL, dataURL)
+
+	resp, raw := seedanceTestRequest(t, http.MethodPost, server.URL+"/volc/video/api/v3/contents/generations/tasks", "sub2api-user-key", reqBody)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create status = %d body = %s", resp.StatusCode, raw)
+	}
+	// Duplicate base64 data URLs within one request must only upload once.
+	if fakeS3.calls != 1 {
+		t.Fatalf("S3 Save calls = %d, want 1", fakeS3.calls)
+	}
+	if len(upstream.createCalls) != 1 {
+		t.Fatalf("upstream create calls = %d", len(upstream.createCalls))
+	}
+	forwarded := upstream.createCalls[0]
+	if forwarded["return_last_frame"] != true {
+		t.Fatalf("extra top-level field lost: %#v", forwarded)
+	}
+	contentList, ok := forwarded["content"].([]any)
+	if !ok || len(contentList) != 4 {
+		t.Fatalf("forwarded content = %#v", forwarded["content"])
+	}
+
+	firstFrame := contentList[1].(map[string]any)
+	firstURL := firstFrame["image_url"].(map[string]any)["url"].(string)
+	if !strings.HasPrefix(firstURL, "https://cdn.seedance.test/seedance/images/") || !strings.HasSuffix(firstURL, ".png") {
+		t.Fatalf("first_frame url = %q", firstURL)
+	}
+	if firstFrame["role"] != "first_frame" {
+		t.Fatalf("first_frame role lost: %#v", firstFrame)
+	}
+
+	lastFrame := contentList[2].(map[string]any)
+	lastURL := lastFrame["image_url"].(map[string]any)["url"].(string)
+	if lastURL != firstURL {
+		t.Fatalf("last_frame url = %q, want deduplicated %q", lastURL, firstURL)
+	}
+
+	refFrame := contentList[3].(map[string]any)
+	refURL := refFrame["image_url"].(map[string]any)["url"].(string)
+	if refURL != "https://example.com/ref.jpg" {
+		t.Fatalf("http image url should stay untouched, got %q", refURL)
+	}
+}
+
+func TestSeedanceS3GuardsAndErrors(t *testing.T) {
+	upstream := &seedanceTestUpstream{t: t, status: "running"}
+	upstreamServer := httptest.NewServer(http.HandlerFunc(upstream.handler))
+	defer upstreamServer.Close()
+	sub2api := &seedanceTestSub2API{t: t}
+	sub2apiServer := httptest.NewServer(http.HandlerFunc(sub2api.handler))
+	defer sub2apiServer.Close()
+
+	fakeS3 := &seedanceFakeObjectStorage{}
+	cfg := seedanceTestConfig(upstreamServer.URL, sub2apiServer.URL)
+	cfg.ImageUploader = storage.NewImageUploader(fakeS3, "images", 0)
+	_, server := newSeedanceTestServer(t, cfg)
+
+	pngDataURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nok"))
+	validBody := fmt.Sprintf(`{"model":"doubao-seedance-2-5-260628","content":[{"type":"image_url","image_url":{"url":%q}}]}`, pngDataURL)
+
+	// 1. Unauthorized caller key must be rejected by preflight BEFORE writing to S3.
+	resp, _ := seedanceTestRequest(t, http.MethodPost, server.URL+"/volc/video/api/v3/contents/generations/tasks", "invalid-key", validBody)
+	if resp.StatusCode != http.StatusUnauthorized || fakeS3.calls != 0 {
+		t.Fatalf("invalid key: status=%d s3Calls=%d", resp.StatusCode, fakeS3.calls)
+	}
+
+	// 2. Invalid data URL returns 400 without calling upstream.
+	badBody := `{"model":"doubao-seedance-2-5-260628","content":[{"type":"image_url","image_url":{"url":"data:text/plain;base64,aGVsbG8="}}]}`
+	resp, raw := seedanceTestRequest(t, http.MethodPost, server.URL+"/volc/video/api/v3/contents/generations/tasks", "sub2api-user-key", badBody)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(raw), "is not an image") || len(upstream.createCalls) != 0 {
+		t.Fatalf("bad data url: status=%d body=%s upstream=%d", resp.StatusCode, raw, len(upstream.createCalls))
+	}
+
+	// 3. S3 upload error returns 502 storage_error without calling upstream.
+	fakeS3.err = errors.New("bucket offline")
+	resp, raw = seedanceTestRequest(t, http.MethodPost, server.URL+"/volc/video/api/v3/contents/generations/tasks", "sub2api-user-key", validBody)
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "storage_error") || len(upstream.createCalls) != 0 {
+		t.Fatalf("s3 error: status=%d body=%s upstream=%d", resp.StatusCode, raw, len(upstream.createCalls))
 	}
 }
 

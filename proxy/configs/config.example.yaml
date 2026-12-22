@@ -290,6 +290,36 @@ audio:
   max_request_mb: 128
 
 # -----------------------------------------------------------------------------
+# S3-Compatible Object Storage (Base64 Image Offload for Seedance)
+# -----------------------------------------------------------------------------
+# When enabled, Seedance video gateways automatically decode base64 data-URL
+# input images (content[].image_url.url = "data:image/...;base64,...") after
+# authentication/billing preflight, upload them to S3-compatible storage
+# (AWS S3, Cloudflare R2, Aliyun OSS, Volcengine TOS, MinIO), and replace them
+# with compact HTTP(S) URLs before forwarding upstream.
+# All fields also support AGENTGEAR_S3_* environment variable overrides.
+s3:
+  enabled: false
+  # S3-compatible endpoint. Leave empty for official AWS S3;
+  # Cloudflare R2 example: "https://<account_id>.r2.cloudflarestorage.com"
+  endpoint: ""
+  # Region. Use "auto" for Cloudflare R2.
+  region: "auto"
+  bucket: ""
+  access_key_id: ""
+  secret_access_key: ""
+  # Object key prefix; images are stored under <prefix>YYYY/MM/DD/<sha256>.<ext>
+  prefix: "images/"
+  # Set true for MinIO or path-style buckets.
+  force_path_style: false
+  # Optional public bucket / CDN origin. When set, returns <public_base_url>/<key>;
+  # when empty, generates a presigned GET URL valid for presign_expiry_hours.
+  public_base_url: ""
+  presign_expiry_hours: 24
+  # Maximum decoded size per single input image in bytes (default 32 MiB).
+  max_image_bytes: 33554432
+
+# -----------------------------------------------------------------------------
 # Logging Configuration# -----------------------------------------------------------------------------
 # Logging Configuration
 # -----------------------------------------------------------------------------

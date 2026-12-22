@@ -266,3 +266,46 @@ gateways:
 		t.Fatalf("tts config lost in JSON round trip: %s", encoded)
 	}
 }
+
+func TestLoadS3ConfigFromYAMLAndEnv(t *testing.T) {
+	path := writeConfig(t, `
+s3:
+  enabled: true
+  endpoint: https://acct.r2.cloudflarestorage.com
+  bucket: media-bucket
+  access_key_id: ak-yaml
+  secret_access_key: sk-yaml
+  prefix: seedance
+  public_base_url: https://cdn.example.com/
+`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.S3.Active() {
+		t.Fatalf("expected S3 active: %#v", cfg.S3)
+	}
+	norm := cfg.S3.Normalized()
+	if norm.Region != "auto" || norm.Prefix != "seedance/" || norm.PublicBaseURL != "https://cdn.example.com" ||
+		norm.PresignExpiryHours != 24 || norm.MaxImageBytes != DefaultS3MaxImageBytes {
+		t.Fatalf("unexpected normalized S3 config: %#v", norm)
+	}
+
+	// Pure environment variable configuration without s3 block in YAML.
+	emptyPath := writeConfig(t, "gateways: []\n")
+	t.Setenv("AGENTGEAR_S3_ENABLED", "true")
+	t.Setenv("AGENTGEAR_S3_ENDPOINT", "https://s3.example.com")
+	t.Setenv("AGENTGEAR_S3_BUCKET", "env-bucket")
+	t.Setenv("AGENTGEAR_S3_ACCESS_KEY_ID", "env-ak")
+	t.Setenv("AGENTGEAR_S3_SECRET_ACCESS_KEY", "env-sk")
+	t.Setenv("AGENTGEAR_S3_FORCE_PATH_STYLE", "true")
+
+	envCfg, err := Load(emptyPath)
+	if err != nil {
+		t.Fatalf("Load env: %v", err)
+	}
+	if !envCfg.S3.Active() || !envCfg.S3.ForcePathStyle || envCfg.S3.Bucket != "env-bucket" ||
+		envCfg.S3.Endpoint != "https://s3.example.com" {
+		t.Fatalf("env S3 config = %#v", envCfg.S3)
+	}
+}

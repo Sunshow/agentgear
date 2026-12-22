@@ -16,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/sunshow/agentgear/proxy/internal/storage"
 	"go.uber.org/zap"
 )
 
@@ -48,6 +49,9 @@ type Config struct {
 	Models        map[string]string
 	// Billing is used only by the Seedance protocol; nil disables it.
 	Billing *SeedanceBillingConfig
+	// ImageUploader optionally offloads base64 data-URL input images in
+	// Seedance create requests to S3 before forwarding upstream.
+	ImageUploader *storage.ImageUploader
 }
 
 // Handler serves the subset of the doubao/Ark task protocol that a New API

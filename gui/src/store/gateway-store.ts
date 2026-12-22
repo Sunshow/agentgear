@@ -20,6 +20,7 @@ export interface GatewayConfig {
     public_base_url?: string
     models?: Record<string, string>
     billing?: SeedanceBillingConfig
+    s3_enabled?: boolean
   }
   audio?: AudioGatewayConfig
   tts?: TTSGatewayConfig

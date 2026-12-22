@@ -21,6 +21,80 @@ type Config struct {
 	Transformers  transformer.Config         `mapstructure:"transformers" yaml:"transformers"`
 	Video         VideoConfig                `mapstructure:"video" yaml:"video"`
 	Audio         AudioConfig                `mapstructure:"audio" yaml:"audio"`
+	S3            S3Config                   `mapstructure:"s3" yaml:"s3,omitempty"`
+}
+
+// DefaultS3MaxImageBytes bounds one decoded base64 input image (32 MiB).
+const DefaultS3MaxImageBytes int64 = 32 << 20
+
+// S3Config configures an S3-compatible object storage service (AWS S3,
+// Cloudflare R2, Aliyun OSS, Volcengine TOS, MinIO, etc.) used to offload
+// base64 data-URL input images into HTTP(S) URLs before forwarding upstream.
+type S3Config struct {
+	Enabled            bool   `mapstructure:"enabled" json:"enabled" yaml:"enabled"`
+	Endpoint           string `mapstructure:"endpoint" json:"endpoint" yaml:"endpoint,omitempty"`
+	Region             string `mapstructure:"region" json:"region" yaml:"region,omitempty"`
+	Bucket             string `mapstructure:"bucket" json:"bucket" yaml:"bucket,omitempty"`
+	AccessKeyID        string `mapstructure:"access_key_id" json:"access_key_id" yaml:"access_key_id,omitempty"`
+	SecretAccessKey    string `mapstructure:"secret_access_key" json:"secret_access_key,omitempty" yaml:"secret_access_key,omitempty"`
+	Prefix             string `mapstructure:"prefix" json:"prefix" yaml:"prefix,omitempty"`
+	ForcePathStyle     bool   `mapstructure:"force_path_style" json:"force_path_style" yaml:"force_path_style,omitempty"`
+	PublicBaseURL      string `mapstructure:"public_base_url" json:"public_base_url" yaml:"public_base_url,omitempty"`
+	PresignExpiryHours int    `mapstructure:"presign_expiry_hours" json:"presign_expiry_hours" yaml:"presign_expiry_hours,omitempty"`
+	MaxImageBytes      int64  `mapstructure:"max_image_bytes" json:"max_image_bytes" yaml:"max_image_bytes,omitempty"`
+}
+
+// Normalized returns a copy with trimmed strings and safe defaults filled in.
+func (c S3Config) Normalized() S3Config {
+	c.Endpoint = strings.TrimSpace(c.Endpoint)
+	c.Region = strings.TrimSpace(c.Region)
+	if c.Region == "" {
+		c.Region = "auto"
+	}
+	c.Bucket = strings.TrimSpace(c.Bucket)
+	c.AccessKeyID = strings.TrimSpace(c.AccessKeyID)
+	c.SecretAccessKey = strings.TrimSpace(c.SecretAccessKey)
+	c.PublicBaseURL = strings.TrimRight(strings.TrimSpace(c.PublicBaseURL), "/")
+	c.Prefix = strings.TrimLeft(strings.TrimSpace(c.Prefix), "/")
+	if c.Prefix == "" {
+		c.Prefix = "images/"
+	} else if !strings.HasSuffix(c.Prefix, "/") {
+		c.Prefix += "/"
+	}
+	if c.PresignExpiryHours <= 0 {
+		c.PresignExpiryHours = 24
+	}
+	if c.MaxImageBytes <= 0 {
+		c.MaxImageBytes = DefaultS3MaxImageBytes
+	}
+	return c
+}
+
+// IsConfigured reports whether the required S3 credentials and bucket are present.
+func (c S3Config) IsConfigured() bool {
+	return strings.TrimSpace(c.Bucket) != "" &&
+		strings.TrimSpace(c.AccessKeyID) != "" &&
+		strings.TrimSpace(c.SecretAccessKey) != ""
+}
+
+// Active reports whether S3 offloading is enabled and fully configured.
+func (c S3Config) Active() bool {
+	return c.Enabled && c.IsConfigured()
+}
+
+// MissingCredentialKeys lists missing required keys for startup diagnostics.
+func (c S3Config) MissingCredentialKeys() []string {
+	var missing []string
+	if strings.TrimSpace(c.Bucket) == "" {
+		missing = append(missing, "s3.bucket")
+	}
+	if strings.TrimSpace(c.AccessKeyID) == "" {
+		missing = append(missing, "s3.access_key_id")
+	}
+	if strings.TrimSpace(c.SecretAccessKey) == "" {
+		missing = append(missing, "s3.secret_access_key")
+	}
+	return missing
 }
 
 type ServerConfig struct {
@@ -82,6 +156,9 @@ type VideoGatewayConfig struct {
 	// Billing enables token-based settlement through sub2api for the
 	// Seedance protocol. Other video protocols ignore it.
 	Billing *SeedanceBillingConfig `mapstructure:"billing" json:"billing,omitempty" yaml:"billing,omitempty"`
+	// S3Enabled optionally overrides global s3.enabled for this gateway.
+	// Nil follows global s3.enabled; false disables S3 image offload here.
+	S3Enabled *bool `mapstructure:"s3_enabled" json:"s3_enabled,omitempty" yaml:"s3_enabled,omitempty"`
 }
 
 // SeedanceBillingConfig maps a Seedance request to the sub2api model alias
@@ -215,69 +292,85 @@ type LoggingConfig struct {
 }
 
 func Load(configPath string) (*Config, error) {
+	v := viper.New()
 	if configPath != "" {
-		viper.SetConfigFile(configPath)
+		v.SetConfigFile(configPath)
 	} else {
-		viper.SetConfigName("config")
-		viper.SetConfigType("yaml")
-		viper.AddConfigPath(".")
-		viper.AddConfigPath("./configs")
+		v.SetConfigName("config")
+		v.SetConfigType("yaml")
+		v.AddConfigPath(".")
+		v.AddConfigPath("./configs")
 	}
 
-	viper.SetEnvPrefix("AGENTGEAR")
-	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
-	viper.AutomaticEnv()
+	v.SetEnvPrefix("AGENTGEAR")
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	v.AutomaticEnv()
 
 	// Server defaults
-	viper.SetDefault("server.port", 9000)
-	viper.SetDefault("server.host", "0.0.0.0")
-	viper.SetDefault("server.api_port", 9001)
-	viper.SetDefault("server.api_host", "0.0.0.0")
-	viper.SetDefault("server.auth.username", "admin")
-	viper.SetDefault("server.auth.password", "")
-	viper.SetDefault("server.auth.token", "")
-	viper.SetDefault("server.auth.session_ttl_hours", 168)
+	v.SetDefault("server.port", 9000)
+	v.SetDefault("server.host", "0.0.0.0")
+	v.SetDefault("server.api_port", 9001)
+	v.SetDefault("server.api_host", "0.0.0.0")
+	v.SetDefault("server.auth.username", "admin")
+	v.SetDefault("server.auth.password", "")
+	v.SetDefault("server.auth.token", "")
+	v.SetDefault("server.auth.session_ttl_hours", 168)
 
 	// Logging defaults
-	viper.SetDefault("logging.enabled", true)
-	viper.SetDefault("logging.dir", "./logs")
-	viper.SetDefault("logging.max_size", 100)
-	viper.SetDefault("logging.max_backups", 10)
-	viper.SetDefault("logging.max_age", 30)
+	v.SetDefault("logging.enabled", true)
+	v.SetDefault("logging.dir", "./logs")
+	v.SetDefault("logging.max_size", 100)
+	v.SetDefault("logging.max_backups", 10)
+	v.SetDefault("logging.max_age", 30)
 
 	// Memory defaults
-	viper.SetDefault("memory.max_connections", 1000)
-	viper.SetDefault("memory.max_request_body_kb", 512)
-	viper.SetDefault("memory.max_response_body_kb", 512)
-	viper.SetDefault("memory.retention_minutes", 60)
+	v.SetDefault("memory.max_connections", 1000)
+	v.SetDefault("memory.max_request_body_kb", 512)
+	v.SetDefault("memory.max_response_body_kb", 512)
+	v.SetDefault("memory.retention_minutes", 60)
 
 	// Thinking preserve defaults
-	viper.SetDefault("thinking_store.max_entries", 50000)
-	viper.SetDefault("thinking_store.entry_ttl_minutes", 24*60)
-	viper.SetDefault("thinking_store.persist_path", "./data/thinking_store.db")
+	v.SetDefault("thinking_store.max_entries", 50000)
+	v.SetDefault("thinking_store.entry_ttl_minutes", 24*60)
+	v.SetDefault("thinking_store.persist_path", "./data/thinking_store.db")
 
 	// Video protocol adapters share these settings; each gateway carries its
 	// own path, upstream and protocol.
-	viper.SetDefault("video.store_path", "./data/video_tasks.db")
-	viper.SetDefault("video.task_ttl_hours", 72)
-	viper.SetDefault("video.create_timeout_seconds", 300)
-	viper.SetDefault("video.query_timeout_seconds", 30)
-	viper.SetDefault("video.cache_ttl_ms", 1500)
+	v.SetDefault("video.store_path", "./data/video_tasks.db")
+	v.SetDefault("video.task_ttl_hours", 72)
+	v.SetDefault("video.create_timeout_seconds", 300)
+	v.SetDefault("video.query_timeout_seconds", 30)
+	v.SetDefault("video.cache_ttl_ms", 1500)
 
 	// SeedAudio protocol adapters.
-	viper.SetDefault("audio.store_path", "./data/audio_tasks.db")
-	viper.SetDefault("audio.task_ttl_hours", 72)
-	viper.SetDefault("audio.request_timeout_seconds", 600)
-	viper.SetDefault("audio.max_request_mb", 128)
+	v.SetDefault("audio.store_path", "./data/audio_tasks.db")
+	v.SetDefault("audio.task_ttl_hours", 72)
+	v.SetDefault("audio.request_timeout_seconds", 600)
+	v.SetDefault("audio.max_request_mb", 128)
 
-	if err := viper.ReadInConfig(); err != nil {
+	// S3-compatible object storage defaults. Empty credential keys are
+	// explicitly registered so AGENTGEAR_S3_* environment variables are
+	// discovered by viper.AllKeys() even when omitted from config.yaml.
+	v.SetDefault("s3.enabled", false)
+	v.SetDefault("s3.endpoint", "")
+	v.SetDefault("s3.region", "auto")
+	v.SetDefault("s3.bucket", "")
+	v.SetDefault("s3.access_key_id", "")
+	v.SetDefault("s3.secret_access_key", "")
+	v.SetDefault("s3.prefix", "images/")
+	v.SetDefault("s3.force_path_style", false)
+	v.SetDefault("s3.public_base_url", "")
+	v.SetDefault("s3.presign_expiry_hours", 24)
+	v.SetDefault("s3.max_image_bytes", DefaultS3MaxImageBytes)
+
+	if err := v.ReadInConfig(); err != nil {
 		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
 			return nil, err
 		}
 	}
 
 	var cfg Config
-	if err := viper.Unmarshal(&cfg); err != nil {
+	if err := v.Unmarshal(&cfg); err != nil {
 		return nil, err
 	}
 

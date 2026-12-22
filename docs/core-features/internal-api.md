@@ -27,10 +27,13 @@ GET  /api/transformers             # 转换器列表
 PUT  /api/transformers/:name       # 更新转换器
 ```
 
-### 系统信息
+### 系统信息与全局设置
 
 ```
 GET  /api/stats                    # 统计信息
+GET  /api/s3/settings              # 获取 S3 对象存储设置（密钥脱敏）
+PUT  /api/s3/settings              # 更新 S3 对象存储设置并热重载网关
+POST /api/s3/test                  # 测试 S3 桶连通性（HeadBucket）
 WS   /api/ws                       # WebSocket 实时推送
 ```
 

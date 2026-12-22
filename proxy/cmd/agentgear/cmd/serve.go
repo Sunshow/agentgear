@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"github.com/sunshow/agentgear/proxy/internal/memory"
 	"github.com/sunshow/agentgear/proxy/internal/proxy"
 	"github.com/sunshow/agentgear/proxy/internal/routing"
+	"github.com/sunshow/agentgear/proxy/internal/storage"
 	"github.com/sunshow/agentgear/proxy/internal/tagging"
 	"github.com/sunshow/agentgear/proxy/internal/transformer"
 	"github.com/sunshow/agentgear/proxy/internal/video"
@@ -72,6 +74,7 @@ func runServe(cmd *cobra.Command, args []string) {
 	log.Printf("Tagging: %d rules", len(cfg.Tagging.Rules))
 	log.Printf("Routing: %d rules", len(cfg.Routing.Rules))
 	log.Printf("Transformers: %d definitions, %d mappings", len(cfg.Transformers.Definitions), len(cfg.Transformers.Mappings))
+	log.Printf("S3: enabled=%v, active=%v, bucket=%s", cfg.S3.Enabled, cfg.S3.Active(), cfg.S3.Bucket)
 	log.Printf("===========================\n")
 
 	// Shared session log toggle across all handlers and API server
@@ -161,7 +164,35 @@ func runServe(cmd *cobra.Command, args []string) {
 		var (
 			newVideoAdapters []video.Adapter
 			newAudioAdapters []audio.Adapter
+			s3Uploader       *storage.ImageUploader
 		)
+		s3Cfg := configWriter.GetS3Config()
+		if s3Cfg.Enabled {
+			if !s3Cfg.IsConfigured() {
+				businessLogger.Sugar().Warnf("S3 storage is enabled but credentials are incomplete (missing: %v); base64 image offload stays disabled",
+					s3Cfg.MissingCredentialKeys())
+			} else {
+				norm := s3Cfg.Normalized()
+				s3Store, s3Err := storage.NewS3Storage(context.Background(), storage.S3Params{
+					Endpoint:           norm.Endpoint,
+					Region:             norm.Region,
+					Bucket:             norm.Bucket,
+					AccessKeyID:        norm.AccessKeyID,
+					SecretAccessKey:    norm.SecretAccessKey,
+					ForcePathStyle:     norm.ForcePathStyle,
+					PublicBaseURL:      norm.PublicBaseURL,
+					PresignExpiryHours: norm.PresignExpiryHours,
+				})
+				if s3Err != nil {
+					businessLogger.Sugar().Errorf("Failed to initialize S3 storage client: %v; base64 image offload stays disabled", s3Err)
+				} else {
+					s3Uploader = storage.NewImageUploader(s3Store, norm.Prefix, norm.MaxImageBytes)
+					businessLogger.Sugar().Infof("S3 image offload active: bucket=%s endpoint=%s prefix=%s public_url=%v",
+						norm.Bucket, norm.Endpoint, norm.Prefix, norm.PublicBaseURL != "")
+				}
+			}
+		}
+
 		enabledGateways := 0
 		gateways := configWriter.GetGateways()
 
@@ -326,6 +357,10 @@ func runServe(cmd *cobra.Command, args []string) {
 				if gw.Timeout > 0 {
 					createTimeout = time.Duration(gw.Timeout) * time.Second
 				}
+				gatewayUploader := s3Uploader
+				if gw.Video != nil && gw.Video.S3Enabled != nil && !*gw.Video.S3Enabled {
+					gatewayUploader = nil
+				}
 				videoAdapter, err := video.NewAdapter(video.Config{
 					Protocol:      gw.Protocol,
 					Prefix:        gw.Path,
@@ -340,14 +375,15 @@ func runServe(cmd *cobra.Command, args []string) {
 					CacheTTL:      time.Duration(cfg.Video.CacheTTLMs) * time.Millisecond,
 					Models:        models,
 					Billing:       billing,
+					ImageUploader: gatewayUploader,
 				}, businessLogger.Logger)
 				if err != nil {
 					return 0, fmt.Errorf("failed to start video gateway %s: %w", gw.Name, err)
 				}
 				videoAdapter.Register(r)
 				newVideoAdapters = append(newVideoAdapters, videoAdapter)
-				businessLogger.Sugar().Infof("Video gateway '%s' registered: %s/* protocol=%s -> %s",
-					gw.Name, gw.Path, gw.Protocol, gw.Upstream)
+				businessLogger.Sugar().Infof("Video gateway '%s' registered: %s/* protocol=%s -> %s (s3_offload=%v)",
+					gw.Name, gw.Path, gw.Protocol, gw.Upstream, gatewayUploader != nil)
 				continue
 			}
 

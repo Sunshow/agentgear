@@ -16,7 +16,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/sunshow/agentgear/proxy/internal/storage"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 // seedanceHandler is the native Ark asynchronous video adapter. It forwards
@@ -270,6 +272,135 @@ func seedanceHasVideoInput(content []arkContent) bool {
 	return false
 }
 
+func seedanceHasBase64Image(content []arkContent) bool {
+	for _, item := range content {
+		if item.ImageURL != nil && storage.IsDataURL(item.ImageURL.URL) {
+			return true
+		}
+	}
+	return false
+}
+
+// offloadSeedanceBase64Images scans content[].image_url.url for base64 data URLs,
+// uploads distinct images to S3 (with bounded concurrency), and rewrites only
+// those URL fields while preserving all other top-level and item JSON fields.
+func offloadSeedanceBase64Images(ctx context.Context, raw []byte, uploader *storage.ImageUploader) ([]byte, int, error) {
+	if uploader == nil {
+		return raw, 0, nil
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		return nil, 0, &storage.InvalidDataURLError{Err: fmt.Errorf("parse request body: %w", err)}
+	}
+	rawContent, ok := top["content"]
+	if !ok {
+		return raw, 0, nil
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(rawContent, &items); err != nil {
+		return nil, 0, &storage.InvalidDataURLError{Err: fmt.Errorf("parse request content: %w", err)}
+	}
+
+	type imageTarget struct {
+		index       int
+		itemMap     map[string]json.RawMessage
+		imageURLMap map[string]json.RawMessage
+		dataURL     string
+	}
+
+	var targets []imageTarget
+	uniqueIdx := make(map[string]int)
+	var uniqueDataURLs []string
+
+	for i, rawItem := range items {
+		var itemMap map[string]json.RawMessage
+		if err := json.Unmarshal(rawItem, &itemMap); err != nil {
+			continue
+		}
+		rawImageURL, hasImageURL := itemMap["image_url"]
+		if !hasImageURL {
+			continue
+		}
+		var imageURLMap map[string]json.RawMessage
+		if err := json.Unmarshal(rawImageURL, &imageURLMap); err != nil {
+			continue
+		}
+		rawURLField, hasURL := imageURLMap["url"]
+		if !hasURL {
+			continue
+		}
+		var urlStr string
+		if err := json.Unmarshal(rawURLField, &urlStr); err != nil {
+			continue
+		}
+		if !storage.IsDataURL(urlStr) {
+			continue
+		}
+		trimmed := strings.TrimSpace(urlStr)
+		if _, exists := uniqueIdx[trimmed]; !exists {
+			uniqueIdx[trimmed] = len(uniqueDataURLs)
+			uniqueDataURLs = append(uniqueDataURLs, trimmed)
+		}
+		targets = append(targets, imageTarget{
+			index:       i,
+			itemMap:     itemMap,
+			imageURLMap: imageURLMap,
+			dataURL:     trimmed,
+		})
+	}
+
+	if len(targets) == 0 {
+		return raw, 0, nil
+	}
+
+	uploadedURLs := make([]string, len(uniqueDataURLs))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(4)
+	for idx, dataURL := range uniqueDataURLs {
+		idx, dataURL := idx, dataURL
+		g.Go(func() error {
+			uploaded, _, err := uploader.UploadDataURL(gctx, dataURL)
+			if err != nil {
+				return err
+			}
+			uploadedURLs[idx] = uploaded
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, 0, err
+	}
+
+	for _, t := range targets {
+		newURLJSON, err := json.Marshal(uploadedURLs[uniqueIdx[t.dataURL]])
+		if err != nil {
+			return nil, 0, err
+		}
+		t.imageURLMap["url"] = newURLJSON
+		newImageURLJSON, err := json.Marshal(t.imageURLMap)
+		if err != nil {
+			return nil, 0, err
+		}
+		t.itemMap["image_url"] = newImageURLJSON
+		newItemJSON, err := json.Marshal(t.itemMap)
+		if err != nil {
+			return nil, 0, err
+		}
+		items[t.index] = newItemJSON
+	}
+
+	newContentJSON, err := json.Marshal(items)
+	if err != nil {
+		return nil, 0, err
+	}
+	top["content"] = newContentJSON
+	rewritten, err := json.Marshal(top)
+	if err != nil {
+		return nil, 0, err
+	}
+	return rewritten, len(targets), nil
+}
+
 func seedanceTasksURL(upstream string) string {
 	base := strings.TrimRight(strings.TrimSpace(upstream), "/")
 	if base == "" {
@@ -386,12 +517,46 @@ func (h *seedanceHandler) create(c *gin.Context) {
 
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(c.Request.Context(), h.cfg.CreateTimeout)
+	defer cancel()
+
+	offloadedImages := 0
+	if h.cfg.ImageUploader != nil && seedanceHasBase64Image(request.Content) {
+		offloadStarted := time.Now()
+		rewritten, count, offloadErr := offloadSeedanceBase64Images(ctx, upstreamBody, h.cfg.ImageUploader)
+		if offloadErr != nil {
+			if storage.IsInvalidDataURLError(offloadErr) {
+				h.log.Warn("seedance invalid base64 image input",
+					zap.String("model", clientModel), zap.Error(offloadErr))
+				h.writeError(c, http.StatusBadRequest, "invalid_request_error", offloadErr.Error())
+				return
+			}
+			h.log.Error("seedance s3 image offload failed",
+				zap.String("model", clientModel),
+				zap.Duration("elapsed", time.Since(offloadStarted)),
+				zap.Error(offloadErr))
+			h.writeError(c, http.StatusBadGateway, "storage_error", "failed to upload input image to object storage")
+			return
+		}
+		upstreamBody = rewritten
+		offloadedImages = count
+		if offloadedImages > 0 {
+			h.log.Info("seedance base64 images offloaded to s3",
+				zap.String("model", clientModel),
+				zap.Int("images", offloadedImages),
+				zap.Int("before_bytes", len(raw)),
+				zap.Int("after_bytes", len(upstreamBody)),
+				zap.Duration("elapsed", time.Since(offloadStarted)))
+		}
+	}
+
 	response, responseBody, err := h.callUpstream(ctx, http.MethodPost, "", upstreamKey, upstreamBody)
-	cancel()
 	if err != nil {
 		h.log.Warn("seedance task creation failed",
 			zap.String("model", clientModel), zap.String("upstream_model", upstreamModel),
-			zap.String("resolution", resolution), zap.Bool("video_input", hasVideo), zap.Error(err))
+			zap.String("resolution", resolution), zap.Bool("video_input", hasVideo),
+			zap.Int("request_bytes", len(raw)), zap.Int("upstream_bytes", len(upstreamBody)),
+			zap.Int("offloaded_images", offloadedImages),
+			zap.Duration("elapsed", time.Since(started)), zap.Error(err))
 		h.writeError(c, http.StatusBadGateway, "upstream_error", "seedance upstream request failed")
 		return
 	}
@@ -447,6 +612,9 @@ func (h *seedanceHandler) create(c *gin.Context) {
 		zap.String("resolution", resolution),
 		zap.Bool("video_input", hasVideo),
 		zap.String("billing_model", billingModel),
+		zap.Int("request_bytes", len(raw)),
+		zap.Int("upstream_bytes", len(upstreamBody)),
+		zap.Int("offloaded_images", offloadedImages),
 		zap.Duration("elapsed", time.Since(started)))
 	h.writeUpstreamResponse(c, response, responseBody)
 }

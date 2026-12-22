@@ -106,6 +106,7 @@ media 域名 Nginx（仅转发公开任务路径，绝不暴露 /stub）
 AgentGear protocol: seedance
   ├─ 校验 sub2api 用户 Key（GET /v1/usage）
   ├─ 根据 model + resolution + 含视 选择计费别名
+  ├─ （若启用 S3）将 content[].image_url.url 中的 data:image/*;base64 转存 S3 并替换为 URL
   ├─ 用 video.api_key 向上游 Ark 兼容服务 POST 创建任务
   ├─ bbolt 保存 task: 上游 id、客户端模型、alias、凭据哈希、billing task id
   ▼
@@ -187,6 +188,32 @@ gateways:
 - `video.billing.models` 是映射清单（顶层 `video.billing.enabled=false` 时不启用计费/stub）。
 - 该协议复用 `video.store_path`，bbolt 里另有一个 `seedance_billing_tasks` bucket 保存
   stub 计费记录；不会和 orlucky 任务冲突。
+
+### 5.1 S3 对象存储（Base64 输入图片自动转 URL）
+
+当客户端在 `content[].image_url.url` 中直接传入多 MB 的 `data:image/...;base64,...` 时，跨境转发至上游容易触发客户端 30 秒超时断开。开启顶层 `s3` 配置（或通过 WebUI **Settings → S3 Storage** 保存并热生效，亦支持 `AGENTGEAR_S3_*` 环境变量）后：
+
+1. AgentGear **先完成鉴权与 `sub2api` `/v1/usage` 预检**（防止无效 Key 写入对象存储）；
+2. 自动识别 `content[].image_url.url` 中的 `data:` 图片（嗅探真实图片魔数校正 `Content-Type` 与扩展名，单请求内相同图片自动去重，多图最多 4 并发上传）；
+3. 以 `<prefix>YYYY/MM/DD/<sha256>.<ext>` 写入 S3 兼容存储（兼容 AWS S3、Cloudflare R2、阿里云 OSS、火山引擎 TOS、MinIO）；
+4. 配了 `public_base_url` 返回公开直链，留空则生成有效期 `presign_expiry_hours` 的预签名下载链接，原地替换 `image_url.url`（完整保留 `role` 及顶层未知扩展字段）后再发往上游。
+
+```yaml
+s3:
+  enabled: true
+  endpoint: "https://<account_id>.r2.cloudflarestorage.com" # AWS 官方可留空
+  region: "auto"
+  bucket: "my-media-bucket"
+  access_key_id: "<AK>"
+  secret_access_key: "<SK>"
+  prefix: "images/"
+  force_path_style: false          # MinIO 等路径风格桶设为 true
+  public_base_url: ""              # 填写 CDN/公开桶域名则返回直链；留空返回 presigned URL
+  presign_expiry_hours: 24
+  max_image_bytes: 33554432        # 单张图片解码后上限（默认 32 MiB）
+```
+
+> 若某个单独的 Seedance 网关不希望启用转存，可在该网关下设置 `video.s3_enabled: false` 局部关闭。
 
 ## 6. sub2api 侧配置（sg02 当前做法）
 

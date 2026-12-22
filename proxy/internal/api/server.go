@@ -157,6 +157,11 @@ func (s *Server) setupRoutes() {
 		// Session log toggle
 		api.GET("/session-log", s.getSessionLogStatus)
 		api.POST("/session-log", s.setSessionLogStatus)
+
+		// S3 object storage settings
+		api.GET("/s3/settings", s.getS3Settings)
+		api.PUT("/s3/settings", s.updateS3Settings)
+		api.POST("/s3/test", s.testS3Connection)
 	}
 
 	// Serve embedded or custom WebUI SPA for all non-/api routes

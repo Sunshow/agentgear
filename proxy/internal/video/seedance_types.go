@@ -12,7 +12,7 @@ const (
 	seedanceDefaultResolution    = "720p"
 	seedanceStubRoot             = "/stub"
 	seedanceBillingMarker        = "agentgear_billing_task_id"
-	seedanceMaxRequest           = 64 << 20
+	seedanceMaxRequest           = 128 << 20
 	seedanceMaxUpstreamBody      = 32 << 20
 	seedanceMaxStubBody          = 1 << 20
 	seedanceMaxErrorBody         = 300
