@@ -6,8 +6,6 @@ OpenAI 兼容的 `chat/completions` 接口，并通过 sub2api 的 Seedance
 
 面向调用方的接口说明和示例见 [seedasr-api.md](seedasr-api.md)。
 
-sg02 与 sg10 两套部署入口均已上线（文档中的 `<AgentGear>` 为占位符），
-模型名同为 `doubao-seed-asr-2.0`。
 
 ## 1. 选型：旧的 FastASR 不要再用
 
@@ -21,12 +19,10 @@ sg02 与 sg10 两套部署入口均已上线（文档中的 `<AgentGear>` 为占
 | 一句话识别 2.0 并发版 | `volc.seedasr.sauc.concurrent` | 可用，需购买并发包，定价口径与小时版不同 |
 | 豆包流式语音识别模型 1.0 | `volc.bigasr.sauc.duration` | 历史版本；2.0 未开通时曾临时使用，2026-12-23 22:56 已切回 2.0 |
 
-> 实测记录（2026-12-23）：sg02 该 Speech Key 最初未开通 2.0，返回
-> `403 resource_id requested resource not granted`，于是临时使用 1.0 的
-> `volc.bigasr.sauc.duration`。后在控制台开通 2.0，等待约 20s 后
-> `volc.seedasr.sauc.duration` 实测 3.129s WAV 返回正确文本；
-> 当前部署 `asr.resource_id=volc.seedasr.sauc.duration`，sub2api 分组
-> `doubao-seed-asr-2.0`、计费别名 `seed-asr-2`、倍率 1x。
+> 实测：2.0 未开通时 `volc.seedasr.sauc.duration` 返回
+> `403 resource_id requested resource not granted`。在控制台开通 2.0 后，
+> 3.129s WAV 返回正确文本；`asr.resource_id=volc.seedasr.sauc.duration`，
+> sub2api 计费别名 `seed-asr-2`、倍率 1x。
 
 这里选择引用文档里的**豆包流式语音识别模型 2.0 一句话识别**（方舟模型名
 `doubao-seed-asr-2.0`，资源 `volc.seedasr.sauc.duration`）。
@@ -196,7 +192,7 @@ SeedASR gateway 'volc-seedasr' registered: /volc/asr/* protocol=seedasr -> wss:/
 
 ## 4. 媒体域名 Nginx
 
-在同域 Nginx 的 `server` 块（sg02 / sg10 的媒体 server 块）添加：
+在同域 Nginx 的 `server` 块添加：
 
 ```nginx
 location = /v1/chat/completions {
@@ -254,9 +250,8 @@ stub 返回 `completion_tokens = audio_info.duration`（毫秒），所以：
 换算即可。`volc.seedasr.sauc.concurrent` 是预付并发包，不能直接套用
 ¥1/小时，若使用该资源应另配价格或倍率（例如并发包成本已预付时设 0）。
 
-sg02 当前价格卡（group 91 / channel 8，pricing id 1562）使用 2.0 单价
-`0.000000277778 $/token`；6.36 秒音频产生 `completion_tokens=6360`、
-`actual_cost=0.0017666681`（usage_logs id 7871026）。
+当前 2.0 价格卡使用 `0.000000277778 $/token`；6.36 秒音频产生
+`completion_tokens=6360`、`actual_cost=0.0017666681`。
 
 **如果回退到 1.0 小时版** `volc.bigasr.sauc.duration`，官方后付费价是
 ¥4.5/小时：`4.5 ÷ 3.6 = 1.25 $/MTok`，即 `0.00000125 $/token`，输入 0，
@@ -299,6 +294,6 @@ AgentGear 日志关键词：
   wav、mp3、ogg、pcm）；或 `audio_url` 下载不到；或 content part 不是
   `input_audio` / `audio_url`。
 - 测试要先确认上游该资源已开通。旧的 `volc.bigasr.auc_turbo` 已经对新用户
-  下线，报 404/未开通时不要再用旧资源。sg02 已在 2026-12-23 22:56 开通
-  2.0 并切到 `volc.seedasr.sauc.duration`；若回退 1.0，需同时改
-  `resource_id` 和 sub2api 价格卡。
+  下线，报 404/未开通时不要再用旧资源。当前已开通并切到
+  `volc.seedasr.sauc.duration`；若回退 1.0，需同时改 `resource_id` 和
+  sub2api 价格卡。
