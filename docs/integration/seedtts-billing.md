@@ -80,7 +80,7 @@ TTS 复用 SeedAudio 的 `audio.store_path`（默认 `./data/audio_tasks.db`）�
 
 ### 2.1 媒体域名 Nginx（可选）
 
-在 `media.wududu.com` 的 `server` 块增加独立 location：
+在 `media.example.com` 的 `server` 块增加独立 location：
 
 ```nginx
 location ^~ /api/v3/text-to-speech/ {
@@ -171,7 +171,7 @@ cost = 11 ÷ 1,000,000 × 150 × 0.90 = $0.001485
 `tts.api_key`）：
 
 ```bash
-curl -N https://media.wududu.com/api/v3/text-to-speech/{voice_id}/streaming \
+curl -N https://media.example.com/api/v3/text-to-speech/{voice_id}/streaming \
   -H 'X-Api-Key: sk-你的sub2api用户Key' \
   -H 'Content-Type: application/json' \
   -d '{

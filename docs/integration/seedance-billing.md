@@ -1,6 +1,6 @@
 # Seedance 2.0 / 2.5 / 2.5 Flash：AgentGear 原生网关 + sub2api 计费别名
 
-> 状态（2026-12-19）：AgentGear `protocol: seedance` 已实现；sg02（`media.wududu.com`）已接入
+> 状态（2026-12-19）：AgentGear `protocol: seedance` 已实现；sg02（`media.example.com`）已接入
 > Seedance 2.5 Flash、2.5、2.0、2.0 Fast、2.0 Mini 五个模型（共 28 个别名），
 > 其中 `doubao-seedance-2-5-flash-261115` 已完成真实任务计费验证。
 > 客户端仍传官方模型 ID、`resolution` 和 `content`；计费别名由 AgentGear 内部选取，
@@ -253,7 +253,7 @@ group 80 的计费渠道也带全部 28 个别名，因此 group 80 的 Key 可�
 > 如果只用 sub2api 直连账号且不插入 AgentGear，则只能按模型配一档价；要分档就得让
 > 客户端自己选不同模型别名。本方案的目的正是让客户端保持官方模型 ID 不变。
 
-## 7. media Nginx（sg02 `media.wududu.com`）
+## 7. media Nginx（sg02 `media.example.com`）
 
 在 443 server 的 `location / { return 404; }` 之前加入（媒体域名只开放公开任务路径）：
 
@@ -291,7 +291,7 @@ location ^~ /api/v3/contents/generations/tasks {
 
 ```bash
 # 创建任务（模型、分辨率、content 用 Ark 原生格式；Key 是 sub2api 用户 Key）
-curl -sS https://media.wududu.com/api/v3/contents/generations/tasks \
+curl -sS https://media.example.com/api/v3/contents/generations/tasks \
   -H "Authorization: Bearer $SUB2API_USER_KEY" \
   -H 'Content-Type: application/json' \
   -d '{
@@ -305,7 +305,7 @@ curl -sS https://media.wududu.com/api/v3/contents/generations/tasks \
 # → {"id":"cgt-..."}
 
 # 轮询到 succeeded；必要时把上面的 Key 一起带上（同一 Key）
-curl -sS https://media.wududu.com/api/v3/contents/generations/tasks/cgt-... \
+curl -sS https://media.example.com/api/v3/contents/generations/tasks/cgt-... \
   -H "Authorization: Bearer $SUB2API_USER_KEY"
 ```
 
@@ -338,7 +338,7 @@ go test -race ./...
 2026-12-19 在 sg02 的一次真实验证：
 
 - 请求：Flash 2.5 官方模型，480p、4 秒、无视频输入，通过
-  `https://media.wududu.com/api/v3/contents/generations/tasks` 创建；
+  `https://media.example.com/api/v3/contents/generations/tasks` 创建；
 - 上游任务 `cgt-20261219043242-5af42` 在轮询到 `succeeded` 时返回
   `usage.completion_tokens = 38830`（AgentGear 原样使用该值计费）；
 - 初次计费因 sub2api 账号池快照未刷新返回 `503 No eligible Seedance accounts`；

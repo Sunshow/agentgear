@@ -6,8 +6,8 @@ OpenAI 兼容的 `chat/completions` 接口，并通过 sub2api 的 Seedance
 
 面向调用方的接口说明和示例见 [seedasr-api.md](seedasr-api.md)。
 
-两个公开入口 `https://media.wududu.com`（sg02）与
-`https://media.gptsos.net`（sg10）均已部署，模型名同为 `doubao-seed-asr-2.0`。
+sg02 与 sg10 两套部署入口均已上线（文档中的 `media.example.com` 为占位符），
+模型名同为 `doubao-seed-asr-2.0`。
 
 ## 1. 选型：旧的 FastASR 不要再用
 
@@ -74,7 +74,7 @@ Content-Type: application/json
 OpenAI 标准 content part，音频需放在 `messages[].content` 数组中：
 
 ```bash
-curl https://media.wududu.com/v1/chat/completions \
+curl https://media.example.com/v1/chat/completions \
   -H 'Authorization: Bearer sk-你的sub2api用户Key' \
   -H 'Content-Type: application/json' \
   -d '{
@@ -196,7 +196,7 @@ SeedASR gateway 'volc-seedasr' registered: /volc/asr/* protocol=seedasr -> wss:/
 
 ## 4. 媒体域名 Nginx
 
-在同域 Nginx 的 `server` 块（参考 `media.wududu.com` / `media.gptsos.net`）添加：
+在同域 Nginx 的 `server` 块（sg02 / sg10 的媒体 server 块）添加：
 
 ```nginx
 location = /v1/chat/completions {
