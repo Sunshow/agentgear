@@ -143,6 +143,7 @@ type GatewayConfig struct {
 	Video    *VideoGatewayConfig `mapstructure:"video" json:"video,omitempty" yaml:"video,omitempty"`
 	Audio    *AudioGatewayConfig `mapstructure:"audio" json:"audio,omitempty" yaml:"audio,omitempty"`
 	TTS      *TTSGatewayConfig   `mapstructure:"tts" json:"tts,omitempty" yaml:"tts,omitempty"`
+	ASR      *ASRGatewayConfig   `mapstructure:"asr" json:"asr,omitempty" yaml:"asr,omitempty"`
 	Timeout  int                 `mapstructure:"timeout" json:"timeout" yaml:"timeout"`
 	Enabled  bool                `mapstructure:"enabled" json:"enabled" yaml:"enabled"`
 }
@@ -203,7 +204,7 @@ type VideoConfig struct {
 	PublicBaseURL string `mapstructure:"public_base_url" json:"public_base_url" yaml:"public_base_url"`
 }
 
-// AudioConfig holds the settings shared by every seedaudio gateway.
+// AudioConfig holds the settings shared by SeedAudio, SeedTTS and SeedASR gateways.
 type AudioConfig struct {
 	StorePath             string `mapstructure:"store_path" json:"store_path" yaml:"store_path"`
 	TaskTTLHours          int    `mapstructure:"task_ttl_hours" json:"task_ttl_hours" yaml:"task_ttl_hours"`
@@ -278,6 +279,39 @@ type TTSBillingConfig struct {
 	// gateway's stub.
 	StubAPIKey string `mapstructure:"stub_api_key" json:"stub_api_key,omitempty" yaml:"stub_api_key,omitempty"`
 	// Model is the sub2api billing model alias, e.g. seed-tts-3.
+	Model                 string `mapstructure:"model" json:"model" yaml:"model"`
+	RequestTimeoutSeconds int    `mapstructure:"request_timeout_seconds" json:"request_timeout_seconds,omitempty" yaml:"request_timeout_seconds,omitempty"`
+	RetryIntervalSeconds  int    `mapstructure:"retry_interval_seconds" json:"retry_interval_seconds,omitempty" yaml:"retry_interval_seconds,omitempty"`
+}
+
+// ASRGatewayConfig holds per-gateway settings for a seedasr adapter. The
+// adapter exposes an OpenAI-compatible chat-completions endpoint and bridges
+// it to Doubao Speech's one-sentence streaming ASR WebSocket protocol.
+type ASRGatewayConfig struct {
+	// APIKey is the Doubao Speech console API Key sent upstream as X-Api-Key.
+	// For the optional Ark Agent Plan /plan/ upstream use its dedicated key.
+	APIKey string `mapstructure:"api_key" json:"api_key,omitempty" yaml:"api_key,omitempty"`
+	// ResourceID selects the Doubao Speech ASR 2.0 billing resource. Empty
+	// defaults to volc.seedasr.sauc.duration (the hourly plan); use
+	// volc.seedasr.sauc.concurrent for the concurrency plan.
+	ResourceID string            `mapstructure:"resource_id" json:"resource_id,omitempty" yaml:"resource_id,omitempty"`
+	Billing    *ASRBillingConfig `mapstructure:"billing" json:"billing,omitempty" yaml:"billing,omitempty"`
+}
+
+// ASRBillingConfig enables duration-based settlement through one sub2api
+// billing model alias. The stub returns completion_tokens = audio duration_ms.
+type ASRBillingConfig struct {
+	Enabled bool `mapstructure:"enabled" json:"enabled" yaml:"enabled"`
+	// Sub2APIURL is the base URL of the sub2api deployment.
+	Sub2APIURL string `mapstructure:"sub2api_url" json:"sub2api_url" yaml:"sub2api_url"`
+	// APIKey is an optional fixed sub2api API key. Empty uses the caller's
+	// X-Api-Key / Authorization bearer token after validating it via /v1/usage.
+	APIKey string `mapstructure:"api_key" json:"api_key,omitempty" yaml:"api_key,omitempty"`
+	// StubAPIKey authenticates the Seedance account when it calls this
+	// gateway's stub.
+	StubAPIKey string `mapstructure:"stub_api_key" json:"stub_api_key,omitempty" yaml:"stub_api_key,omitempty"`
+	// Model is the sub2api billing model alias, e.g. seed-asr-2. The alias's
+	// output price is charged against completion_tokens = audio duration_ms.
 	Model                 string `mapstructure:"model" json:"model" yaml:"model"`
 	RequestTimeoutSeconds int    `mapstructure:"request_timeout_seconds" json:"request_timeout_seconds,omitempty" yaml:"request_timeout_seconds,omitempty"`
 	RetryIntervalSeconds  int    `mapstructure:"retry_interval_seconds" json:"retry_interval_seconds,omitempty" yaml:"retry_interval_seconds,omitempty"`

@@ -24,6 +24,7 @@ export interface GatewayConfig {
   }
   audio?: AudioGatewayConfig
   tts?: TTSGatewayConfig
+  asr?: ASRGatewayConfig
   timeout: number
   enabled: boolean
 }
@@ -73,6 +74,22 @@ export interface TTSGatewayConfig {
 }
 
 export interface TTSBillingConfig {
+  enabled?: boolean
+  sub2api_url?: string
+  api_key?: string
+  stub_api_key?: string
+  model?: string
+  request_timeout_seconds?: number
+  retry_interval_seconds?: number
+}
+
+export interface ASRGatewayConfig {
+  api_key?: string
+  resource_id?: string
+  billing?: ASRBillingConfig
+}
+
+export interface ASRBillingConfig {
   enabled?: boolean
   sub2api_url?: string
   api_key?: string

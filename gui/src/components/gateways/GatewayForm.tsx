@@ -16,6 +16,8 @@ import {
   AudioBillingConfig,
   TTSGatewayConfig,
   TTSBillingConfig,
+  ASRGatewayConfig,
+  ASRBillingConfig,
 } from '../../store/gateway-store'
 import { useConnectionStore } from '../../store/connection-store'
 
@@ -34,6 +36,7 @@ const DEFAULT_AUDIO_BILLING_MODELS = {
 }
 
 const DEFAULT_TTS_BILLING_MODEL = 'seed-tts-3'
+const DEFAULT_ASR_BILLING_MODEL = 'seed-asr-2'
 
 interface AudioModelRow {
   from: string
@@ -134,10 +137,13 @@ export function GatewayForm({ open, onClose, gateway }: GatewayFormProps) {
 
   const isSeedAudio = (form.protocol || '').trim().toLowerCase() === 'seedaudio'
   const isSeedTTS = (form.protocol || '').trim().toLowerCase() === 'seedtts'
+  const isSeedASR = (form.protocol || '').trim().toLowerCase() === 'seedasr'
   const audio = form.audio || {}
   const billing = audio.billing || {}
   const tts = form.tts || {}
   const ttsBilling = tts.billing || {}
+  const asr = form.asr || {}
+  const asrBilling = asr.billing || {}
 
   const updateAudio = (patch: Partial<AudioGatewayConfig>) => {
     setForm((prev) => ({ ...prev, audio: { ...(prev.audio || {}), ...patch } }))
@@ -206,6 +212,39 @@ export function GatewayForm({ open, onClose, gateway }: GatewayFormProps) {
             ...prevBilling,
             enabled: checked,
             model: prevBilling.model?.trim() || (checked ? DEFAULT_TTS_BILLING_MODEL : ''),
+          },
+        },
+      }
+    })
+  }
+
+  const updateASR = (patch: Partial<ASRGatewayConfig>) => {
+    setForm((prev) => ({ ...prev, asr: { ...(prev.asr || {}), ...patch } }))
+  }
+
+  const updateASRBilling = (patch: Partial<ASRBillingConfig>) => {
+    setForm((prev) => {
+      const prevASR = prev.asr || {}
+      const prevBilling = prevASR.billing || {}
+      return {
+        ...prev,
+        asr: { ...prevASR, billing: { ...prevBilling, ...patch } },
+      }
+    })
+  }
+
+  const toggleASRBilling = (checked: boolean) => {
+    setForm((prev) => {
+      const prevASR = prev.asr || {}
+      const prevBilling = prevASR.billing || {}
+      return {
+        ...prev,
+        asr: {
+          ...prevASR,
+          billing: {
+            ...prevBilling,
+            enabled: checked,
+            model: prevBilling.model?.trim() || (checked ? DEFAULT_ASR_BILLING_MODEL : ''),
           },
         },
       }
@@ -345,6 +384,57 @@ export function GatewayForm({ open, onClose, gateway }: GatewayFormProps) {
         nextTTS.billing = nextBilling
       }
       payload.tts = nextTTS
+    }
+
+    if (isSeedASR) {
+      const nextASR: ASRGatewayConfig = { ...(form.asr || {}) }
+      if (nextASR.api_key?.trim()) {
+        nextASR.api_key = nextASR.api_key.trim()
+      } else {
+        delete nextASR.api_key
+      }
+      if (!nextASR.api_key) {
+        setLocalError('SeedASR requires the speech API Key (asr.api_key)')
+        setLoading(false)
+        return
+      }
+      if (nextASR.resource_id?.trim()) {
+        nextASR.resource_id = nextASR.resource_id.trim()
+      } else {
+        delete nextASR.resource_id
+      }
+      if (nextASR.billing) {
+        const current = nextASR.billing
+        const nextBilling: ASRBillingConfig = { enabled: Boolean(current.enabled) }
+        const sub2apiUrl = current.sub2api_url?.trim()
+        if (sub2apiUrl) nextBilling.sub2api_url = sub2apiUrl
+        const fixedKey = current.api_key?.trim()
+        if (fixedKey) nextBilling.api_key = fixedKey
+        const stubKey = current.stub_api_key?.trim()
+        if (stubKey) nextBilling.stub_api_key = stubKey
+        const model = current.model?.trim()
+        if (model) nextBilling.model = model
+        if (current.request_timeout_seconds) {
+          nextBilling.request_timeout_seconds = current.request_timeout_seconds
+        }
+        if (current.retry_interval_seconds) {
+          nextBilling.retry_interval_seconds = current.retry_interval_seconds
+        }
+        if (nextBilling.enabled) {
+          if (!nextBilling.sub2api_url) {
+            setLocalError('SeedASR billing requires the sub2api URL')
+            setLoading(false)
+            return
+          }
+          if (!nextBilling.model) {
+            setLocalError('SeedASR billing requires a billing model alias')
+            setLoading(false)
+            return
+          }
+        }
+        nextASR.billing = nextBilling
+      }
+      payload.asr = nextASR
     }
 
     const success = gateway
@@ -498,7 +588,7 @@ export function GatewayForm({ open, onClose, gateway }: GatewayFormProps) {
                 label="Protocol Adapter"
                 value={form.protocol || ''}
                 onChange={(e) => setForm({ ...form, protocol: e.target.value })}
-                placeholder="doubao / seedaudio (optional)"
+                placeholder="doubao / seedaudio / seedtts / seedasr (optional)"
               />
               <Input
                 label="Timeout (s)"
@@ -789,6 +879,112 @@ export function GatewayForm({ open, onClose, gateway }: GatewayFormProps) {
                         billable characters (Han=2, other characters=1; SSML tags count). Configure the
                         alias with Token billing, input 0, output $/MTok = CNY per 10,000 chars ÷ FX × 100.
                         ¥1.5/万字符 at 1元=1美元 = 150 $/MTok before the group multiplier.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {isSeedASR && (
+              <div className="space-y-4 rounded-md border border-blue-500/30 bg-blue-500/5 p-3">
+                <div>
+                  <h3 className="text-sm font-semibold">SeedASR Adapter (OpenAI chat completions)</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Exposes &lt;mount&gt;/v1/chat/completions and converts an audio input_audio or
+                    audio_url message to Doubao Speech one-sentence ASR 2.0 WebSocket. Billing stub is
+                    mounted at &lt;mount&gt;/stub/api/v3/contents/generations/tasks.
+                  </p>
+                </div>
+
+                <SecretInput
+                  label="Speech API Key (asr.api_key)"
+                  value={asr.api_key || ''}
+                  onChange={(value) => updateASR({ api_key: value })}
+                  placeholder="Ark Agent Plan API Key (ark-...) or Speech console Key"
+                  hint="Required. Use an Ark Agent Plan API Key (ark-...) for the /api/v3/plan/ upstream, or a Doubao Speech console API Key for the standard upstream."
+                  required
+                />
+
+                <div className="space-y-1.5">
+                  <Input
+                    label="Resource ID (asr.resource_id)"
+                    value={asr.resource_id || ''}
+                    onChange={(e) => updateASR({ resource_id: e.target.value })}
+                    placeholder="volc.seedasr.sauc.duration"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Defaults to the 2.0 hourly plan volc.seedasr.sauc.duration. Use
+                    volc.seedasr.sauc.concurrent for the concurrency plan.
+                  </p>
+                </div>
+
+                <div className="space-y-3 border-t border-blue-500/20 pt-3">
+                  <Checkbox
+                    label="Enable sub2api billing (Seedance stub)"
+                    checked={Boolean(asrBilling.enabled)}
+                    onChange={toggleASRBilling}
+                  />
+                  {asrBilling.enabled && (
+                    <div className="space-y-3">
+                      <Input
+                        label="sub2api URL"
+                        value={asrBilling.sub2api_url || ''}
+                        onChange={(e) => updateASRBilling({ sub2api_url: e.target.value })}
+                        placeholder="http://sub2api:8080"
+                        required
+                      />
+                      <SecretInput
+                        label="Fixed sub2api API Key (optional)"
+                        value={asrBilling.api_key || ''}
+                        onChange={(value) => updateASRBilling({ api_key: value })}
+                        placeholder="Leave empty to bill the caller's key"
+                        hint="Leave empty to charge the caller's sub2api key (validated via /v1/usage)."
+                      />
+                      <SecretInput
+                        label="Stub API Key (optional)"
+                        value={asrBilling.stub_api_key || ''}
+                        onChange={(value) => updateASRBilling({ stub_api_key: value })}
+                        placeholder="Matches sub2api Seedance account API Key"
+                        hint="Needed only if a sub2api Seedance account points at this gateway's own stub; reusing the SeedAudio stub needs no second account."
+                      />
+                      <Input
+                        label="Billing model alias"
+                        value={asrBilling.model || ''}
+                        onChange={(e) => updateASRBilling({ model: e.target.value })}
+                        placeholder="seed-asr-2"
+                        required
+                      />
+                      <div className="grid grid-cols-2 gap-3">
+                        <Input
+                          label="Billing request timeout (s)"
+                          type="number"
+                          min={1}
+                          value={asrBilling.request_timeout_seconds ?? ''}
+                          onChange={(e) =>
+                            updateASRBilling({
+                              request_timeout_seconds: parseOptionalPositiveInt(e.target.value),
+                            })
+                          }
+                          placeholder="10"
+                        />
+                        <Input
+                          label="Billing retry interval (s)"
+                          type="number"
+                          min={1}
+                          value={asrBilling.retry_interval_seconds ?? ''}
+                          onChange={(e) =>
+                            updateASRBilling({
+                              retry_interval_seconds: parseOptionalPositiveInt(e.target.value),
+                            })
+                          }
+                          placeholder="30"
+                        />
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        SeedASR bills audio duration: the stub returns completion_tokens = duration_ms.
+                        Configure the alias with Token billing, input 0, output $/MTok = CNY per hour ÷ FX
+                        ÷ 3.6. ¥1/小时 at 1元=1美元 = 0.2777778 $/MTok before the group multiplier.
                       </p>
                     </div>
                   )}

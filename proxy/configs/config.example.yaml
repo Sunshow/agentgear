@@ -153,6 +153,43 @@ gateways:
   #       request_timeout_seconds: 10
   #       retry_interval_seconds: 30
 
+  # SeedASR protocol gateway (Doubao Speech 2.0 one-sentence recognition over
+  # WebSocket, exposed as OpenAI-compatible chat completions).
+  # POST <path>/v1/chat/completions accepts standard input_audio content or an
+  # audio_url content part (plus the top-level audio_url shorthand).
+  # Optional billing stub is at <path>/stub/api/v3/contents/generations/tasks
+  # and shares audio.store_path; stub completion_tokens = audio duration_ms.
+  # See docs/integration/seedasr-billing.md. Do not use the discontinued
+  # volc.bigasr.auc_turbo fast ASR resource for new deployments.
+  # - name: volc-seedasr
+  #   path: /volc/asr
+  #   upstream: wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream
+  #   protocol: seedasr
+  #   timeout: 600
+  #   enabled: true
+  #   asr:
+  #     # Doubao Speech console API Key (sent upstream as X-Api-Key).
+  #     # The optional Agent Plan entry needs its dedicated key and the
+  #     # wss://openspeech.bytedance.com/api/v3/plan/sauc/bigmodel_nostream URL.
+  #     api_key: "your-doubao-speech-console-api-key"
+  #     # Default: 2.0 hourly plan. Use volc.seedasr.sauc.concurrent for the
+  #     # concurrency plan (it has a different, prepaid pricing basis).
+  #     resource_id: "volc.seedasr.sauc.duration"
+  #     billing:
+  #       enabled: true
+  #       sub2api_url: "http://sub2api:8080"
+  #       # Optional fixed sub2api API key. Empty uses the caller's X-Api-Key
+  #       # (or Authorization bearer) after validating it via /v1/usage.
+  #       api_key: ""
+  #       # Only needed if a sub2api Seedance account points Base URL at this
+  #       # gateway's own stub. Reusing the SeedAudio stub needs no second account.
+  #       stub_api_key: ""
+  #       # sub2api billing alias. Stub returns completion_tokens = audio duration_ms.
+  #       # ¥1/hour at 1元=1美元 => output price 0.2777778 $/MTok, input 0.
+  #       model: "seed-asr-2"
+  #       request_timeout_seconds: 10
+  #       retry_interval_seconds: 30
+
   # Seedance native async video gateway with Sub2API token billing aliases.
   # The public request keeps the official model id; AgentGear maps
   # (model, resolution, video input) to a billing alias attached to a price.

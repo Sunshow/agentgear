@@ -267,6 +267,60 @@ gateways:
 	}
 }
 
+func TestLoadASRGateway(t *testing.T) {
+	path := writeConfig(t, `
+gateways:
+  - name: volc-seedasr
+    path: /volc/asr
+    upstream: wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream
+    protocol: seedasr
+    enabled: true
+    asr:
+      api_key: speech-key
+      resource_id: volc.seedasr.sauc.duration
+      billing:
+        enabled: true
+        sub2api_url: http://127.0.0.1:8080
+        stub_api_key: stub-secret
+        model: seed-asr-2
+        request_timeout_seconds: 12
+        retry_interval_seconds: 20
+`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Gateways) != 1 {
+		t.Fatalf("gateways = %#v", cfg.Gateways)
+	}
+	gateway := cfg.Gateways[0]
+	if gateway.Protocol != "seedasr" || gateway.ASR == nil {
+		t.Fatalf("asr gateway = %#v", gateway)
+	}
+	if gateway.ASR.APIKey != "speech-key" || gateway.ASR.ResourceID != "volc.seedasr.sauc.duration" ||
+		gateway.ASR.Billing == nil {
+		t.Fatalf("asr settings = %#v", gateway.ASR)
+	}
+	billing := gateway.ASR.Billing
+	if !billing.Enabled || billing.Sub2APIURL != "http://127.0.0.1:8080" ||
+		billing.StubAPIKey != "stub-secret" || billing.Model != "seed-asr-2" ||
+		billing.RequestTimeoutSeconds != 12 || billing.RetryIntervalSeconds != 20 {
+		t.Fatalf("asr billing = %#v", billing)
+	}
+	encoded, err := json.Marshal(gateway)
+	if err != nil {
+		t.Fatalf("marshal gateway: %v", err)
+	}
+	var decoded GatewayConfig
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("unmarshal gateway: %v", err)
+	}
+	if decoded.ASR == nil || decoded.ASR.Billing == nil || decoded.ASR.Billing.Model != "seed-asr-2" ||
+		decoded.ASR.ResourceID != "volc.seedasr.sauc.duration" {
+		t.Fatalf("asr config lost in JSON round trip: %s", encoded)
+	}
+}
+
 func TestLoadS3ConfigFromYAMLAndEnv(t *testing.T) {
 	path := writeConfig(t, `
 s3:
