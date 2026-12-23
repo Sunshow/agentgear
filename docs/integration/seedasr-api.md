@@ -7,7 +7,7 @@ SeedASR 把豆包语音一句话识别封装为 OpenAI 兼容的 Chat Completion
 
 | 项目 | 值 |
 |---|---|
-| 接口（两个部署入口） | `POST https://media.example.com/v1/chat/completions` |
+| 接口（两个部署入口） | `POST https://<AgentGear>/v1/chat/completions` |
 | 鉴权 | `Authorization: Bearer <API Key>`；也接受 `X-Api-Key: <API Key>` |
 | 模型 | `doubao-seed-asr-2.0` |
 | Content-Type | `application/json` |
@@ -18,7 +18,7 @@ API Key 是 sub2api 的用户 Key（不是火山 Speech Key）。可用模型名
 `doubao-seed-asr-2.0`；网关不校验模型名，只把它回显到响应和日志。
 
 sg02 / sg10 是两套独立部署，接口、模型和协议相同；请求时应使用相应站点的
-sub2api 用户 Key。下面示例中的 `media.example.com` 是占位符，调用时替换为实际媒体域名。
+sub2api 用户 Key。下面示例中的 `<AgentGear>` 是占位符，调用时替换为实际媒体域名。
 
 音频格式支持 `wav`、`mp3`、`ogg`、`pcm`。推荐使用 16kHz、16bit、单声道的
 PCM/WAV。接口只做转写，文本 content part 只作为上下文占位，不参与识别。
@@ -30,7 +30,7 @@ PCM/WAV。接口只做转写，文本 content part 只作为上下文占位，�
 `wav` / `mp3` / `ogg` / `pcm`，省略时从文件头或 data URL 推断。
 
 ```bash
-curl -sS https://media.example.com/v1/chat/completions \
+curl -sS https://<AgentGear>/v1/chat/completions \
   -H 'Authorization: Bearer sk-your-sub2api-key' \
   -H 'Content-Type: application/json' \
   -d '{
@@ -59,7 +59,7 @@ with open("speech.wav", "rb") as f:
 
 client = OpenAI(
     api_key="sk-your-sub2api-key",
-    base_url="https://media.example.com/v1",
+    base_url="https://<AgentGear>/v1",
 )
 resp = client.chat.completions.create(
     model="doubao-seed-asr-2.0",

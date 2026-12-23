@@ -6,7 +6,7 @@ OpenAI 兼容的 `chat/completions` 接口，并通过 sub2api 的 Seedance
 
 面向调用方的接口说明和示例见 [seedasr-api.md](seedasr-api.md)。
 
-sg02 与 sg10 两套部署入口均已上线（文档中的 `media.example.com` 为占位符），
+sg02 与 sg10 两套部署入口均已上线（文档中的 `<AgentGear>` 为占位符），
 模型名同为 `doubao-seed-asr-2.0`。
 
 ## 1. 选型：旧的 FastASR 不要再用
@@ -74,7 +74,7 @@ Content-Type: application/json
 OpenAI 标准 content part，音频需放在 `messages[].content` 数组中：
 
 ```bash
-curl https://media.example.com/v1/chat/completions \
+curl https://<AgentGear>/v1/chat/completions \
   -H 'Authorization: Bearer sk-你的sub2api用户Key' \
   -H 'Content-Type: application/json' \
   -d '{
@@ -236,7 +236,7 @@ sub2api 的 OpenAI 兼容上游。此时**关闭**该 gateway 的 `asr.billing`
    - `input_price`: `0`
    - `output_price`: 见下方公式
    - 平台 `openai`
-4. 用户调用 `https://<媒体域名>/v1/chat/completions`，带 sub2api 用户 Key；
+4. 用户调用 `https://<AgentGear>/v1/chat/completions`，带 sub2api 用户 Key；
    AgentGear 用 `/v1/usage` 校验 Key → 调上游 → 成功后创建一条
    `asr_...` 的 stub task，并 GET 让 sub2api 记 usage。
 

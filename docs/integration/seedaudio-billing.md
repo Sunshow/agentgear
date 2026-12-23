@@ -213,8 +213,8 @@ AgentGear 内部挂载：
   /volc/voice   -> protocol: seedtts    上游 https://voice.cn-beijing.volces.com/api/v3
 
 客户端（经独立媒体域名 + Nginx 独立 location，upstream 指向 AgentGear）：
-  https://<媒体域名>/api/v3/contents/generations
-  https://<媒体域名>/api/v3/text-to-speech/{voice_id}/streaming
+  https://<AgentGear>/api/v3/contents/generations
+  https://<AgentGear>/api/v3/text-to-speech/{voice_id}/streaming
 ```
 
 `gateways[].path` 本身支持多段路径，现有 `/seedaudio` 也可以继续用；新部署建议直接用
@@ -249,7 +249,7 @@ stub 账号即可读取两者任务，无需另建账号。完整配置和价格
 客户端示例（模式 A，独立媒体域名，Nginx 见 4.1）：
 
 ```bash
-curl https://<媒体域名>/api/v3/contents/generations \
+curl https://<AgentGear>/api/v3/contents/generations \
   -H "Authorization: Bearer sk-你的sub2api用户key" \
   -H 'Content-Type: application/json' \
   -d '{
@@ -264,7 +264,7 @@ curl https://<媒体域名>/api/v3/contents/generations \
 sub2api 本身没有 `POST /api/v3/contents/generations` 这个同步音频生成路由，
 因此客户端不能把该请求发给 sub2api 进程。**不要把媒体协议路径挂到 sub2api
 同一个 `server_name` 下**，避免 `location =` 与 sub2api 的 `/api/v3/...` 路由互相
-影响；推荐为音视频模型单独配置一个域名（例如 `media.example.com`），Nginx 里用
+影响；推荐为音视频模型单独配置一个域名（例如 `<AgentGear>`），Nginx 里用
 独立 `location` 把请求转给 AgentGear。客户端使用的仍是 sub2api 用户 API Key，
 扣费主体仍是 sub2api，只是客户端请求不再经过 sub2api 的 HTTP 入口。
 
@@ -280,7 +280,7 @@ upstream agentgear_media {
 server {
     listen 443 ssl;
     http2 on;
-    server_name media.example.com;
+    server_name <AgentGear>;
     # ssl_certificate / ssl_certificate_key 按实际证书配置
 
     client_max_body_size 128m;
@@ -343,7 +343,7 @@ server {
 
 客户端配置：
 
-- Base URL：`https://media.example.com/api/v3`（SeedAudio）
+- Base URL：`https://<AgentGear>/api/v3`（SeedAudio）
 - 请求：`POST /contents/generations`
 - Header：`Authorization: Bearer <sub2api 用户 API Key>`
 - 不需要也不应该把客户端请求指向 sub2api 的地址；sub2api 只做后台计费。
