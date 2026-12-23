@@ -62,6 +62,7 @@ agentgear/
 | SeedAudio 代理与 sub2api 计费（stub） | `docs/integration/seedaudio-billing.md` |
 | SeedTTS 3.0 流式语音合成与按字符计费 | `docs/integration/seedtts-billing.md` |
 | SeedASR 2.0 一句话识别（OpenAI chat completions）与按时长计费 | `docs/integration/seedasr-billing.md` |
+| SeedASR 2.0 对外调用文档 | `docs/integration/seedasr-api.md` |
 | Seedance 2.5 / 2.5 Flash 原生视频、S3 Base64 图片转存与分档计费别名 | `docs/integration/seedance-billing.md` |
 | GUI 对话框开发 | `docs/gui/dialogs.md` |
 | GUI 组件使用 | `docs/gui/components.md` |

@@ -4,6 +4,8 @@ AgentGear 的 `seedasr` 适配器把豆包语音的**一句话识别**封装成
 OpenAI 兼容的 `chat/completions` 接口，并通过 sub2api 的 Seedance
 计费 stub 按音频时长结算。
 
+面向调用方的接口说明和示例见 [seedasr-api.md](seedasr-api.md)。
+
 ## 1. 选型：旧的 FastASR 不要再用
 
 截至 2026-12-23：
