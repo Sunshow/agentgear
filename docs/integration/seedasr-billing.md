@@ -6,6 +6,9 @@ OpenAI 兼容的 `chat/completions` 接口，并通过 sub2api 的 Seedance
 
 面向调用方的接口说明和示例见 [seedasr-api.md](seedasr-api.md)。
 
+两个公开入口 `https://media.wududu.com`（sg02）与
+`https://media.gptsos.net`（sg10）均已部署，模型名同为 `doubao-seed-asr-2.0`。
+
 ## 1. 选型：旧的 FastASR 不要再用
 
 截至 2026-12-23：
