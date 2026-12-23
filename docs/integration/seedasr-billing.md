@@ -20,6 +20,8 @@ OpenAI 兼容的 `chat/completions` 接口，并通过 sub2api 的 Seedance
 > 返回 `403 resource_id requested resource not granted`；`volc.bigasr.sauc.duration`
 > 一句话识别 WebSocket 可成功返回文本和 3129ms 时长。若后续在豆包语音控制台
 > 开通 2.0，只需把 `asr.resource_id` 改回 `volc.seedasr.sauc.duration`。
+> sg02 当前因此使用 1.0 资源；sub2api 分组 `doubao-seed-asr-1.0`、计费别名
+> `seed-asr-1`、倍率 1x。
 
 这里选择引用文档里的**豆包流式语音识别模型 2.0 一句话识别**（方舟模型名
 `doubao-seed-asr-2.0`，资源 `volc.seedasr.sauc.duration`）。
@@ -247,6 +249,11 @@ stub 返回 `completion_tokens = audio_info.duration`（毫秒），所以：
 换算即可。`volc.seedasr.sauc.concurrent` 是预付并发包，不能直接套用
 ¥1/小时，若使用该资源应另配价格或倍率（例如并发包成本已预付时设 0）。
 
+**1.0 小时版** `volc.bigasr.sauc.duration` 的官方后付费价是 ¥4.5/小时：
+`4.5 ÷ 3.6 = 1.25 $/MTok`，即 `0.00000125 $/token`，输入 0。sg02 实际
+价格卡（channel 8，pricing id 1562）按这个单价配置；6.36 秒音频产生
+`completion_tokens=6360`，`actual_cost=0.00795`。切回 2.0 后记得同步改价。
+
 AgentGear 只有在收到上游最终包（`is_last_package` 且成功）并且
 `audio_info.duration > 0` 时才写计费任务；上游错误、断流、客户端取消不
 计费。任务写入共享 `audio.store_path`，`GatewayPrefix` 和 `Tier=asr`
@@ -284,5 +291,7 @@ AgentGear 日志关键词：
   wav、mp3、ogg、pcm）；或 `audio_url` 下载不到；或 content part 不是
   `input_audio` / `audio_url`。
 - 测试要先确认上游该资源已开通。旧的 `volc.bigasr.auc_turbo` 已经对新用户
-  下线，报 404/未开通时不要再用旧资源，也不要改回
-  `volc.bigasr.sauc.duration`（1.0 历史版）。
+  下线，报 404/未开通时不要再用旧资源。`volc.bigasr.sauc.duration` 虽是
+  1.0 历史版，但 sg02 当前 Speech Key 只授予了它（2.0 返回 403 未授权），
+  实测可通，故当前使用它；开通 2.0 后再把 `resource_id` 改为
+  `volc.seedasr.sauc.duration` 并同步改价格卡。
