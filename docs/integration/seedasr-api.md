@@ -3,12 +3,16 @@
 SeedASR 把豆包语音一句话识别封装为 OpenAI 兼容的 Chat Completions 接口。
 调用方只发普通 HTTP 请求，不需要自己处理 WebSocket。
 
+需要直接上传音频文件（`multipart/form-data`）、做长音频转写或使用原生
+异步 `submit/query` 协议时，使用 [SeedASR AUC 录音文件识别](seedasr-auc.md)。
+本文的 chat completions 接口只支持 `input_audio` 和 `audio_url` 两种输入。
+
 ## 基本信息
 
 | 项目 | 值 |
 |---|---|
 | 接口 | `POST https://<AgentGear>/v1/chat/completions` |
-| 鉴权 | `Authorization: Bearer <API Key>`；也接受 `X-Api-Key: <API Key>` |
+| 鉴权 | `Authorization: Bearer <SUB2API_API_KEY>`；也接受 `X-Api-Key: <SUB2API_API_KEY>` |
 | 模型 | `doubao-seed-asr-2.0` |
 | Content-Type | `application/json` |
 | 单次请求体上限 | 128 MB |
@@ -30,7 +34,7 @@ PCM/WAV。接口只做转写，文本 content part 只作为上下文占位，�
 
 ```bash
 curl -sS https://<AgentGear>/v1/chat/completions \
-  -H 'Authorization: Bearer sk-your-sub2api-key' \
+  -H 'Authorization: Bearer <SUB2API_API_KEY>' \
   -H 'Content-Type: application/json' \
   -d '{
     "model": "doubao-seed-asr-2.0",
@@ -57,7 +61,7 @@ with open("speech.wav", "rb") as f:
     audio_b64 = base64.b64encode(f.read()).decode()
 
 client = OpenAI(
-    api_key="sk-your-sub2api-key",
+    api_key="<SUB2API_API_KEY>",
     base_url="https://<AgentGear>/v1",
 )
 resp = client.chat.completions.create(
@@ -122,27 +126,27 @@ Content part 形式：
 
 ```json
 {
-  "id": "chatcmpl-52397d9ba9e84251b553ea61eac913c3",
+  "id": "<CHAT_COMPLETION_ID>",
   "object": "chat.completion",
-  "created": 1798037830,
+  "created": 1700000000,
   "model": "doubao-seed-asr-2.0",
   "choices": [{
     "index": 0,
-    "message": {"role": "assistant", "content": "你好，这是一次语音识别测试。"},
+    "message": {"role": "assistant", "content": "示例转写文本。"},
     "logprobs": null,
     "finish_reason": "stop"
   }],
   "usage": {
     "prompt_tokens": 0,
-    "completion_tokens": 3129,
-    "total_tokens": 3129
+    "completion_tokens": 12345,
+    "total_tokens": 12345
   }
 }
 ```
 
 **注意 `usage.completion_tokens` 是音频时长（毫秒），不是文本 token 数**；
 `prompt_tokens` 恒为 0，`total_tokens == completion_tokens`。
-例如 6.36 秒音频会返回 `completion_tokens = 6360`。这个值用于 sub2api
+例如 12.345 秒音频会返回 `completion_tokens = 12345`。这个值用于 sub2api
 按时长计费，不要用它估算文本 token。
 
 ## 流式 `stream: true`
@@ -202,8 +206,8 @@ Content part 形式：
 
 ## 常见限制
 
-- 只接受上面这 2 种音频输入方式，不支持 `messages[].content` 的
-  multipart / 文件上传。
+- 本接口只接受上面这 2 种音频输入方式，不支持 `messages[].content` 的
+  multipart / 文件上传；文件上传请使用 [SeedASR AUC](seedasr-auc.md)。
 - `audio_url` 的下载由服务端完成，填写 AgentGear 服务器可访问的地址；建议音频 < 128 MB。
 - 一次只转写一段音频；多段音频分多次请求。
 - 一次请求只做「转写」，不会按文本 content 的指令生成答案。

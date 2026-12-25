@@ -63,6 +63,13 @@ type ASRConfig struct {
 	StorePath       string
 	TaskTTL         time.Duration
 	Billing         *ASRBillingConfig
+	// AUC selects the native recording-file recognition (volc.seedasr.auc)
+	// submit/query adapter. The HTTP handler, store and billing plumbing are
+	// shared with seedasr; only the request paths and upstream call differ.
+	AUC bool
+	// Uploader is used only by AUC to persist base64 audio and get a URL that
+	// the upstream service can fetch. Nil means audio.data is unavailable.
+	Uploader *ASRAudioUploader
 }
 
 // ASRBillingConfig enables duration-billed settlement through sub2api's
@@ -81,13 +88,15 @@ type ASRBillingConfig struct {
 // OpenAI-compatible chat-completions endpoint and translates its audio content
 // to the Doubao Speech one-sentence ASR WebSocket protocol.
 type ASRHandler struct {
-	cfg       ASRConfig
-	wsURL     string
-	store     *Store
-	ownsStore bool
-	client    *http.Client
-	billing   *billingClient
-	log       *zap.Logger
+	cfg          ASRConfig
+	wsURL        string
+	aucSubmitURL string
+	aucQueryURL  string
+	store        *Store
+	ownsStore    bool
+	client       *http.Client
+	billing      *billingClient
+	log          *zap.Logger
 
 	stop     chan struct{}
 	stopOnce sync.Once
@@ -114,13 +123,25 @@ func newASRHandler(cfg ASRConfig, logger *zap.Logger) (*ASRHandler, error) {
 	if cfg.APIKey == "" {
 		return nil, fmt.Errorf("asr.api_key is required (Ark Agent Plan or Doubao Speech API key)")
 	}
-	if strings.TrimSpace(cfg.ResourceID) == "" {
-		cfg.ResourceID = defaultASRResourceID
+	var wsURL, aucSubmitURL, aucQueryURL string
+	var err error
+	if cfg.AUC {
+		if strings.TrimSpace(cfg.ResourceID) == "" {
+			cfg.ResourceID = defaultASRAUCResourceID
+		}
+		if strings.TrimSpace(cfg.Upstream) == "" {
+			cfg.Upstream = defaultASRAUCUpstream
+		}
+		aucSubmitURL, aucQueryURL, err = buildASRAUCURLs(cfg.Upstream)
+	} else {
+		if strings.TrimSpace(cfg.ResourceID) == "" {
+			cfg.ResourceID = defaultASRResourceID
+		}
+		if strings.TrimSpace(cfg.Upstream) == "" {
+			cfg.Upstream = defaultASRUpstream
+		}
+		wsURL, err = buildASRWebSocketURL(cfg.Upstream)
 	}
-	if strings.TrimSpace(cfg.Upstream) == "" {
-		cfg.Upstream = defaultASRUpstream
-	}
-	wsURL, err := buildASRWebSocketURL(cfg.Upstream)
 	if err != nil {
 		return nil, err
 	}
@@ -175,12 +196,14 @@ func newASRHandler(cfg ASRConfig, logger *zap.Logger) (*ASRHandler, error) {
 	}
 
 	h := &ASRHandler{
-		cfg:       cfg,
-		wsURL:     wsURL,
-		store:     store,
-		ownsStore: ownsStore,
-		billing:   billing,
-		log:       logger,
+		cfg:          cfg,
+		wsURL:        wsURL,
+		aucSubmitURL: aucSubmitURL,
+		aucQueryURL:  aucQueryURL,
+		store:        store,
+		ownsStore:    ownsStore,
+		billing:      billing,
+		log:          logger,
 		client: &http.Client{
 			Timeout: cfg.RequestTimeout,
 			Transport: &http.Transport{
@@ -220,7 +243,8 @@ func (h *ASRHandler) Register(engine *gin.Engine) {
 }
 
 // Handle mounts:
-//   - POST <prefix>/v1/chat/completions (OpenAI-compatible ASR)
+//   - POST <prefix>/v1/chat/completions (OpenAI-compatible one-sentence ASR)
+//   - POST <prefix>/api/v3/auc/bigmodel/{submit,query} (native AUC protocol)
 //   - POST/GET <prefix>/stub/api/v3/contents/generations/tasks...
 func (h *ASRHandler) Handle(c *gin.Context) {
 	path := c.Param("path")
@@ -228,7 +252,18 @@ func (h *ASRHandler) Handle(c *gin.Context) {
 		path = "/"
 	}
 	method := c.Request.Method
-	if method == http.MethodPost && (path == asrChatCompletionsPath || path == asrChatCompletionsFlat) {
+	if h.cfg.AUC {
+		if method == http.MethodPost {
+			switch path {
+			case asrAUCSubmitPath:
+				h.aucSubmit(c)
+				return
+			case asrAUCQueryPath:
+				h.aucQuery(c)
+				return
+			}
+		}
+	} else if method == http.MethodPost && (path == asrChatCompletionsPath || path == asrChatCompletionsFlat) {
 		h.chat(c)
 		return
 	}

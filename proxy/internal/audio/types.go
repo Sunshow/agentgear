@@ -36,6 +36,10 @@ const (
 const (
 	BillingStatusPending = "pending"
 	BillingStatusSettled = "settled"
+	// BillingStatusSubmitted marks an async AUC submit that has been accepted
+	// but has no duration yet. It is not picked up by the pending retry loop
+	// until a query reports success and the duration is known.
+	BillingStatusSubmitted = "submitted"
 )
 
 // How the sub2api API key for a billing task was chosen.

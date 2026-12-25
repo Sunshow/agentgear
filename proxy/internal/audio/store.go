@@ -38,12 +38,16 @@ type BillingTask struct {
 	// multiple audio-family adapters share one store.
 	GatewayPrefix    string `json:"gateway_prefix,omitempty"`
 	CredentialSource string `json:"credential_source"`
-	Status           string `json:"status"`
-	Attempts         int    `json:"attempts"`
-	LastError        string `json:"last_error,omitempty"`
-	CreatedAt        int64  `json:"created_at"`
-	UpdatedAt        int64  `json:"updated_at"`
-	SettledAt        int64  `json:"settled_at,omitempty"`
+	// CredentialHash fingerprints the caller's sub2api key for request-sourced
+	// AUC tasks. Query requests must present the same key. The plaintext key
+	// is never persisted.
+	CredentialHash string `json:"credential_hash,omitempty"`
+	Status         string `json:"status"`
+	Attempts       int    `json:"attempts"`
+	LastError      string `json:"last_error,omitempty"`
+	CreatedAt      int64  `json:"created_at"`
+	UpdatedAt      int64  `json:"updated_at"`
+	SettledAt      int64  `json:"settled_at,omitempty"`
 }
 
 // billableDurationMs converts the Ark usage.duration_ms to the channel's

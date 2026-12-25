@@ -190,6 +190,36 @@ gateways:
   #       request_timeout_seconds: 10
   #       retry_interval_seconds: 30
 
+  # SeedASR AUC gateway (Doubao recording-file recognition 2.0 standard,
+  # asynchronous submit/query, native HTTP protocol).
+  # POST <path>/api/v3/auc/bigmodel/submit and .../query use the Volc request
+  # shape unchanged. AgentGear adds auth and optional S3 offload for base64:
+  # an audio.data string (or an audio.url data URL) is uploaded to S3 and
+  # replaced by the returned audio.url before forwarding upstream.
+  # The same submit endpoint also accepts multipart/form-data with file,
+  # optional request JSON, format and language form fields.
+  # Billing stub: <path>/stub/api/v3/contents/generations/tasks
+  # See docs/integration/seedasr-auc.md.
+  # - name: <GATEWAY_NAME>
+  #   path: /<GATEWAY_PREFIX>
+  #   upstream: https://openspeech.bytedance.com/api/v3
+  #   protocol: seedasrauc
+  #   timeout: 600
+  #   enabled: true
+  #   asr:
+  #     api_key: "<DOUBAO_SPEECH_API_KEY>"
+  #     resource_id: "volc.seedasr.auc"
+  #     billing:
+  #       enabled: true
+  #       sub2api_url: "<SUB2API_URL>"
+  #       api_key: ""
+  #       stub_api_key: ""
+  #       # Stub returns completion_tokens = audio duration_ms.
+  #       # ¥0.8/hour at 1元=1美元 => output price 0.2222222 $/MTok, input 0.
+  #       model: "<BILLING_MODEL_ALIAS>"
+  #       request_timeout_seconds: 10
+  #       retry_interval_seconds: 30
+
   # Seedance native async video gateway with Sub2API token billing aliases.
   # The public request keeps the official model id; AgentGear maps
   # (model, resolution, video input) to a billing alias attached to a price.

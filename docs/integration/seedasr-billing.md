@@ -6,6 +6,8 @@ OpenAI 兼容的 `chat/completions` 接口，并通过 sub2api 的 Seedance
 
 面向调用方的接口说明和示例见 [seedasr-api.md](seedasr-api.md)。
 
+录音文件识别 2.0 标准版 `volc.seedasr.auc` 的异步 submit/query 适配见
+[seedasr-auc.md](seedasr-auc.md)。
 
 ## 1. 选型：旧的 FastASR 不要再用
 
@@ -19,10 +21,10 @@ OpenAI 兼容的 `chat/completions` 接口，并通过 sub2api 的 Seedance
 | 一句话识别 2.0 并发版 | `volc.seedasr.sauc.concurrent` | 可用，需购买并发包，定价口径与小时版不同 |
 | 豆包流式语音识别模型 1.0 | `volc.bigasr.sauc.duration` | 历史版本；2.0 未开通时曾临时使用，2026-12-23 22:56 已切回 2.0 |
 
-> 实测：2.0 未开通时 `volc.seedasr.sauc.duration` 返回
+> 说明：未开通 2.0 时，`volc.seedasr.sauc.duration` 会返回
 > `403 resource_id requested resource not granted`。在控制台开通 2.0 后，
-> 3.129s WAV 返回正确文本；`asr.resource_id=volc.seedasr.sauc.duration`，
-> sub2api 计费别名 `seed-asr-2`、倍率 1x。
+> 使用 `asr.resource_id=volc.seedasr.sauc.duration`，并配置自己的
+> sub2api 计费别名 `<BILLING_MODEL_ALIAS>`。
 
 这里选择引用文档里的**豆包流式语音识别模型 2.0 一句话识别**（方舟模型名
 `doubao-seed-asr-2.0`，资源 `volc.seedasr.sauc.duration`）。
@@ -53,11 +55,11 @@ OpenAI 兼容的 `chat/completions` 接口，并通过 sub2api 的 Seedance
 
 ## 2. 客户端协议：OpenAI chat completions
 
-网关的 HTTP 入口（默认挂载 `/volc/asr`）：
+网关的 HTTP 入口（挂载 `<GATEWAY_PREFIX>`）：
 
 ```text
 POST <gateway-path>/v1/chat/completions
-Authorization: Bearer <sub2api 用户 Key>
+Authorization: Bearer <SUB2API_API_KEY>
 Content-Type: application/json
 ```
 
@@ -71,7 +73,7 @@ OpenAI 标准 content part，音频需放在 `messages[].content` 数组中：
 
 ```bash
 curl https://<AgentGear>/v1/chat/completions \
-  -H 'Authorization: Bearer sk-你的sub2api用户Key' \
+  -H 'Authorization: Bearer <SUB2API_API_KEY>' \
   -H 'Content-Type: application/json' \
   -d '{
     "model": "doubao-seed-asr-2.0",
@@ -127,17 +129,17 @@ curl https://<AgentGear>/v1/chat/completions \
 
 ```json
 {
-  "id": "chatcmpl-...",
+  "id": "<CHAT_COMPLETION_ID>",
   "object": "chat.completion",
-  "created": 1797978700,
+  "created": 1700000000,
   "model": "doubao-seed-asr-2.0",
   "choices": [{
     "index": 0,
-    "message": {"role": "assistant", "content": "您好，我是您的 AI 助手。"},
+    "message": {"role": "assistant", "content": "示例转写文本。"},
     "logprobs": null,
     "finish_reason": "stop"
   }],
-  "usage": {"prompt_tokens": 0, "completion_tokens": 8040, "total_tokens": 8040}
+  "usage": {"prompt_tokens": 0, "completion_tokens": 12345, "total_tokens": 12345}
 }
 ```
 
@@ -155,8 +157,8 @@ curl https://<AgentGear>/v1/chat/completions \
 
 ```yaml
 gateways:
-  - name: volc-seedasr
-    path: /volc/asr
+  - name: <GATEWAY_NAME>
+    path: /<GATEWAY_PREFIX>
     upstream: wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream
     protocol: seedasr
     timeout: 600
@@ -164,15 +166,15 @@ gateways:
     asr:
       # 豆包语音控制台签发的 API Key，发到上游 X-Api-Key。
       # 若改走方舟 Agent Plan 入口，则换成其 agent-plan 专属 Key 和 /plan/ 端点。
-      api_key: "your-doubao-speech-console-api-key"
+      api_key: "<DOUBAO_SPEECH_API_KEY>"
       # 默认 volc.seedasr.sauc.duration；并发版改 volc.seedasr.sauc.concurrent
       resource_id: volc.seedasr.sauc.duration
       billing:
         enabled: true
-        sub2api_url: http://sub2api:8080
+        sub2api_url: "<SUB2API_URL>"
         api_key: ""       # 空：按调用方 Key 计费；也可填固定 sub2api Key
         stub_api_key: ""
-        model: seed-asr-2
+        model: "<BILLING_MODEL_ALIAS>"
         request_timeout_seconds: 10
         retry_interval_seconds: 30
 ```
@@ -187,7 +189,7 @@ AgentGear 会把 http/https 转成 ws/wss。若经过支持同等协议的转售
 启动日志应有：
 
 ```text
-SeedASR gateway 'volc-seedasr' registered: /volc/asr/* protocol=seedasr -> wss://... (billing=true)
+SeedASR gateway '<GATEWAY_NAME>' registered: /<GATEWAY_PREFIX>/* protocol=seedasr -> wss://... (billing=true)
 ```
 
 ## 4. 媒体域名 Nginx
@@ -196,7 +198,7 @@ SeedASR gateway 'volc-seedasr' registered: /volc/asr/* protocol=seedasr -> wss:/
 
 ```nginx
 location = /v1/chat/completions {
-    proxy_pass http://agentgear_media/volc/asr/v1/chat/completions;
+    proxy_pass http://<AGENTGEAR_INTERNAL_ADDR>/<GATEWAY_PREFIX>/v1/chat/completions;
     proxy_http_version 1.1;
     proxy_set_header Connection "";
     proxy_set_header Host $host;
@@ -220,14 +222,14 @@ sub2api 的 OpenAI 兼容上游。此时**关闭**该 gateway 的 `asr.billing`
 
 ### 5.1 方式 A（默认，同 SeedAudio / SeedTTS）：AgentGear 直接收 Key 并走 stub
 
-1. 在 sub2api 建一个分组（比如 `doubao-seed-asr-2.0`，倍率自定；1 元=1 美元
+1. 在 sub2api 建一个分组（名称自定，例如 `<GROUP_NAME>`，倍率自定；1 元=1 美元
    口径下如需 1x 就填 1.0），给用户 Key。
-2. 给能调度该分组的 Seedance 计费 stub 账号（可复用现有
-   `volc-seedaudio-billing-stub` / `volc-seedtts-billing-stub`）的
-   `model_mapping` 加一行：`seed-asr-2: seed-asr-2`；分组白名单也加
-   `seed-asr-2`。
+2. 给能调度该分组的 Seedance 计费 stub 账号（可复用已有的
+   SeedAudio / SeedTTS 计费 stub 账号）的
+   `model_mapping` 加一行：`<BILLING_MODEL_ALIAS>: <BILLING_MODEL_ALIAS>`；分组白名单也加
+   `<BILLING_MODEL_ALIAS>`。
 3. 在对应 channel 的逐模型定价加一张 **Token** 价格卡：
-   - `models`: `seed-asr-2`
+   - `models`: `<BILLING_MODEL_ALIAS>`
    - `billing_mode`: `token`
    - `input_price`: `0`
    - `output_price`: 见下方公式
@@ -244,14 +246,13 @@ stub 返回 `completion_tokens = audio_info.duration`（毫秒），所以：
 每 token 输出价：0.0000002777777778
 ```
 
-验证示例：8.04 秒音频 → `completion_tokens=8040` →
-`8040 × 0.0000002777777778 = 0.0022333333` 美元（乘分组倍率前）。
+验证示例：12.345 秒音频 → `completion_tokens=12345` →
+`12345 × 0.0000002777777778 = 0.0034291667` 美元（乘分组倍率前）。
 `volc.seedasr.sauc.duration` 后付费官方价 ¥1/小时；资源包折扣按实际合同
 换算即可。`volc.seedasr.sauc.concurrent` 是预付并发包，不能直接套用
 ¥1/小时，若使用该资源应另配价格或倍率（例如并发包成本已预付时设 0）。
 
-当前 2.0 价格卡使用 `0.000000277778 $/token`；6.36 秒音频产生
-`completion_tokens=6360`、`actual_cost=0.0017666681`。
+2.0 小时版价格使用 `0.000000277778 $/token`，输入价 0。
 
 **如果回退到 1.0 小时版** `volc.bigasr.sauc.duration`，官方后付费价是
 ¥4.5/小时：`4.5 ÷ 3.6 = 1.25 $/MTok`，即 `0.00000125 $/token`，输入 0，
@@ -270,7 +271,7 @@ AgentGear 只有在收到上游最终包（`is_last_package` 且成功）并且
 
 - AgentGear gateway：`asr.billing` **不启用**；
 - sub2api 上游账号 base URL 指向媒体域名的 OpenAI 接口（或直接
-  `http://agentgear:9000/volc/asr/v1`），以及一个 http 客户端可达 host；
+  `http://<AGENTGEAR_INTERNAL_ADDR>/<GATEWAY_PREFIX>/v1`），以及一个 http 客户端可达 host；
 - 分组/渠道模型价格按 `completion_tokens = 毫秒` 同样配置。
 
 此时不要在 AgentGear 再开 billing，否则会双重扣费。方式 A 的优点是不用

@@ -165,6 +165,7 @@ func runServe(cmd *cobra.Command, args []string) {
 			newVideoAdapters []video.Adapter
 			newAudioAdapters []audio.Adapter
 			s3Uploader       *storage.ImageUploader
+			s3ObjectStore    storage.ObjectStorage
 		)
 		s3Cfg := configWriter.GetS3Config()
 		if s3Cfg.Enabled {
@@ -186,11 +187,19 @@ func runServe(cmd *cobra.Command, args []string) {
 				if s3Err != nil {
 					businessLogger.Sugar().Errorf("Failed to initialize S3 storage client: %v; base64 image offload stays disabled", s3Err)
 				} else {
+					s3ObjectStore = s3Store
 					s3Uploader = storage.NewImageUploader(s3Store, norm.Prefix, norm.MaxImageBytes)
 					businessLogger.Sugar().Infof("S3 image offload active: bucket=%s endpoint=%s prefix=%s public_url=%v",
 						norm.Bucket, norm.Endpoint, norm.Prefix, norm.PublicBaseURL != "")
 				}
 			}
+		}
+
+		var asrAudioUploader *audio.ASRAudioUploader
+		if s3ObjectStore != nil {
+			norm := s3Cfg.Normalized()
+			asrAudioUploader = audio.NewASRAudioUploader(s3ObjectStore, norm.Prefix+"asr/", int64(cfg.Audio.MaxRequestMB)<<20)
+			businessLogger.Sugar().Infof("S3 audio uploader active for SeedASR AUC: prefix=%s", norm.Prefix+"asr/")
 		}
 
 		enabledGateways := 0
@@ -311,7 +320,8 @@ func runServe(cmd *cobra.Command, args []string) {
 				continue
 			}
 
-			if gw.Protocol == audio.ASRProtocol {
+			if gw.Protocol == audio.ASRProtocol || gw.Protocol == audio.ASRAUCProtocol {
+				isAUC := gw.Protocol == audio.ASRAUCProtocol
 				if audioStore == nil {
 					opened, err := audio.OpenStore(cfg.Audio.StorePath, time.Duration(cfg.Audio.TaskTTLHours)*time.Hour)
 					if err != nil {
@@ -342,7 +352,7 @@ func runServe(cmd *cobra.Command, args []string) {
 						}
 					}
 				}
-				asrAdapter, err := audio.NewASRAdapter(audio.ASRConfig{
+				asrCfg := audio.ASRConfig{
 					Prefix:          gw.Path,
 					Upstream:        gw.Upstream,
 					APIKey:          apiKey,
@@ -353,14 +363,21 @@ func runServe(cmd *cobra.Command, args []string) {
 					StorePath:       cfg.Audio.StorePath,
 					TaskTTL:         time.Duration(cfg.Audio.TaskTTLHours) * time.Hour,
 					Billing:         billing,
-				}, businessLogger.Logger)
+				}
+				var asrAdapter audio.Adapter
+				var err error
+				if isAUC {
+					asrAdapter, err = audio.NewASRAUCAdapter(asrCfg, asrAudioUploader, businessLogger.Logger)
+				} else {
+					asrAdapter, err = audio.NewASRAdapter(asrCfg, businessLogger.Logger)
+				}
 				if err != nil {
 					return 0, fmt.Errorf("failed to start asr gateway %s: %w", gw.Name, err)
 				}
 				asrAdapter.Register(r)
 				newAudioAdapters = append(newAudioAdapters, asrAdapter)
-				businessLogger.Sugar().Infof("SeedASR gateway '%s' registered: %s/* protocol=%s -> %s (billing=%v)",
-					gw.Name, gw.Path, gw.Protocol, gw.Upstream, billing != nil)
+				businessLogger.Sugar().Infof("SeedASR gateway '%s' registered: %s/* protocol=%s -> %s (billing=%v, auc=%v)",
+					gw.Name, gw.Path, gw.Protocol, gw.Upstream, billing != nil, isAUC)
 				continue
 			}
 
